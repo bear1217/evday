@@ -36,6 +36,12 @@
   body.typing .sticky { position: static; }
 
   .card { background: var(--card); border-radius: 16px; padding: 14px; }
+  .pq > summary { list-style: none; cursor: pointer; -webkit-user-select: none; user-select: none; }
+  .pq > summary::-webkit-details-marker { display: none; }
+  .pq-tog { color: var(--orange); }
+  .pq .pq-opened, .pq[open] .pq-closed { display: none; }
+  .pq[open] .pq-opened { display: inline; }
+  #pq-today { font-weight: 400; margin-left: 6px; }
   .pfoods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .pfood { display: flex; height: 76px; border-radius: 14px; overflow: hidden; background: var(--card2); position: relative; }
   .pfood-minus { width: 30%; background: var(--minus-bg); color: var(--red); font-size: 26px; display: flex; align-items: center; justify-content: center; }
@@ -213,11 +219,13 @@
     <div class="hint">打字後依序幫你找：① 資料庫名稱（含常見寫法，例如土司＝吐司）② 自動拆成資料庫裡的食材組合 ③ 請 Claude 估算或手動輸入。組合與手動輸入的食物會存進食物庫，下次直接查得到。</div>
   </div>
 
-  <div class="label"><span>蛋白質快速加</span><span>按一次 1 份</span></div>
-  <div class="card">
-    <div class="pfoods" id="pfoods"></div>
-    <div class="hint">和蛋白質工具的按鈕一樣（含你在那邊自訂的），兩邊會同步。左邊 − 減 1 份，右邊 ＋ 加 1 份。</div>
-  </div>
+  <details class="pq" id="pq">
+    <summary class="label"><span>蛋白質快速加<span id="pq-today"></span></span><span class="pq-tog"><span class="pq-closed">展開 ▾</span><span class="pq-opened">收合 ▴</span></span></summary>
+    <div class="card">
+      <div class="pfoods" id="pfoods"></div>
+      <div class="hint">和蛋白質工具的按鈕一樣（含你在那邊自訂的），兩邊會同步。左邊 − 減 1 份，右邊 ＋ 加 1 份。</div>
+    </div>
+  </details>
 </section>
 
 <!-- 今日 -->
@@ -1372,6 +1380,9 @@ function proteinFoods() {
 }
 function renderPFoods() {
   const list = dayRecs(todayKey());
+  const ids = new Set(proteinFoods().map(f => f.id));
+  const quick = list.filter(r => ids.has(r.foodId));
+  $('pq-today').textContent = quick.length ? `・今天 ${quick.length} 份 ${fmt(quick.reduce((s, r) => s + (Number(r.g) || 0), 0), 1)}g` : '';
   $('pfoods').innerHTML = proteinFoods().map(f => {
     const n = list.filter(r => r.foodId === f.id).length;
     const k = recKcal({ foodId: f.id, name: f.name });
