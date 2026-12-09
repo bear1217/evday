@@ -36,6 +36,15 @@
   body.typing .sticky { position: static; }
 
   .card { background: var(--card); border-radius: 16px; padding: 14px; }
+  .pfoods { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pfood { display: flex; height: 76px; border-radius: 14px; overflow: hidden; background: var(--card2); position: relative; }
+  .pfood-minus { width: 30%; background: var(--minus-bg); color: var(--red); font-size: 26px; display: flex; align-items: center; justify-content: center; }
+  .pfood-plus { width: 70%; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 22px 0 8px; text-align: left; }
+  .pfood-minus:active, .pfood-plus:active { filter: brightness(.88); }
+  .pfood-name { font-size: 15px; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .pfood-unit { font-size: 11px; color: var(--text2); margin-top: 2px; line-height: 1.3; }
+  .pfood-count { position: absolute; top: 5px; right: 6px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--orange); color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .pfood-icon { position: absolute; bottom: 3px; right: 8px; color: var(--orange); font-size: 22px; font-weight: 600; pointer-events: none; }
   .label { font-size: 13px; color: var(--text2); font-weight: 600; margin: 16px 4px 8px; display: flex; justify-content: space-between; gap: 8px; }
   .label span:last-child { font-weight: 500; }
   .hint { font-size: 12px; color: var(--text2); line-height: 1.6; margin-top: 8px; }
@@ -203,6 +212,12 @@
     </div>
     <div class="hint">打字後依序幫你找：① 資料庫名稱（含常見寫法，例如土司＝吐司）② 自動拆成資料庫裡的食材組合 ③ 請 Claude 估算或手動輸入。組合與手動輸入的食物會存進食物庫，下次直接查得到。</div>
   </div>
+
+  <div class="label"><span>蛋白質快速加</span><span>按一次 1 份</span></div>
+  <div class="card">
+    <div class="pfoods" id="pfoods"></div>
+    <div class="hint">和蛋白質工具的按鈕一樣（含你在那邊自訂的），兩邊會同步。左邊 − 減 1 份，右邊 ＋ 加 1 份。</div>
+  </div>
 </section>
 
 <!-- 今日 -->
@@ -333,6 +348,17 @@ const NUTS = [
 ];
 // 蛋白質工具預設按鈕的熱量（蛋白質工具的紀錄沒有熱量欄位時用來估計）
 const PRESET_KCAL = { whey: 120, egg: 75, soy: 140, chicken: 165, fish: 120, milk: 150, yogurt: 120, tofu: 130 };
+// 蛋白質工具的預設按鈕（同步後會換成蛋白質工具目前的按鈕，含自訂）
+const PROTEIN_PRESETS = [
+  { id: 'whey', name: '乳清', unit: '1 匙', g: 24 },
+  { id: 'egg', name: '雞蛋', unit: '1 顆', g: 7 },
+  { id: 'soy', name: '無糖豆漿', unit: '1 瓶 400ml', g: 14 },
+  { id: 'chicken', name: '雞胸肉', unit: '1 份 100g', g: 31 },
+  { id: 'fish', name: '魚肉', unit: '1 份 100g', g: 22 },
+  { id: 'milk', name: '鮮奶', unit: '1 杯 240ml', g: 8 },
+  { id: 'yogurt', name: '希臘優格', unit: '1 盒 150g', g: 15 },
+  { id: 'tofu', name: '板豆腐', unit: '半盒 150g', g: 13 },
+];
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -409,11 +435,23 @@ fetch('../kb-seed.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : nul
   kbCache.seed = d['食物庫']; kbCache.version = d.version;
   saveKbCache(); rebuildFoods(); renderAll();
 }).catch(() => {});
+// 送到 Apps Script，逾時就中斷，避免手機連線卡住時一直停在「同步中」
+async function postJSON(url, body, ms = 20000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctl.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  } catch (e) {
+    if (ctl.signal.aborted) throw new Error('連線逾時，稍後會自動重試');
+    throw e;
+  } finally { clearTimeout(timer); }
+}
 async function refreshKbFromSheet(force) {
   if (!state.sync.url || (!force && Date.now() - (kbCache.checkedAt || 0) < 6 * 3600e3)) return;
   try {
-    const res = await fetch(state.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'kb' }) });
-    const data = await res.json();
+    const data = await postJSON(state.sync.url, { action: 'kb' }, 30000);
     if (!data.ok || !data.kb) return;
     kbCache.checkedAt = Date.now();
     kbCache.sheet = data.kb['食物庫'] || [];
@@ -431,7 +469,7 @@ function learnRows(rows) {
   const keys = new Set(added.map(f => f['名稱'] + '|' + f['份量']));
   kbCache.learned = [...added, ...kbCache.learned.filter(f => !keys.has(f['名稱'] + '|' + f['份量']))];
   saveKbCache(); rebuildFoods();
-  if (state.sync.url) fetch(state.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'kbAppend', sheet: '食物庫', rows }) }).catch(() => {});
+  if (state.sync.url) postJSON(state.sync.url, { action: 'kbAppend', sheet: '食物庫', rows }, 30000).catch(() => {});
   return added;
 }
 const foodRec = (f, mult = 1, extra = {}) => Object.assign({
@@ -733,7 +771,7 @@ function renderMeals() {
     return `<div class="meal">
       <div class="meal-head">
         ${m.score ? `<span class="score ${esc(m.score)}">${esc(m.score)}</span>` : ''}
-        <div class="meal-title">${esc(m.slot)}<small>${m.fromProtein ? '蛋白質工具' : esc(m.time)}</small></div>
+        <div class="meal-title">${esc(m.slot)}<small>${m.fromProtein ? '蛋白質快速加' : esc(m.time)}</small></div>
         <div class="meal-kcal">${fmt(kcal)}${est ? '*' : ''} 大卡</div>
         <button class="x" data-delmeal="${esc(m.id)}" aria-label="刪除這一餐">×</button>
       </div>
@@ -1248,6 +1286,7 @@ function mergeServer(data) {
     });
     state.records = recs;
   }
+  if (data.config && Array.isArray(data.config.foods)) state.pfoods = data.config.foods;
   if (Array.isArray(data.body)) {
     const body = {};
     data.body.forEach(b => { if (b && b.date) body[b.date] = b; });
@@ -1268,9 +1307,7 @@ async function runSync(manual) {
   syncing = true;
   renderSyncStatus('同步中…');
   try {
-    const res = await fetch(s.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ops: state.pending.slice() }) });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
+    const data = await postJSON(s.url, { ops: state.pending.slice() });
     if (!data.ok) throw new Error(data.error || '伺服器錯誤');
     if (!('kconfig' in data)) throw new Error('Apps Script 還是舊版，請貼上新版並部署新版本');
     const applied = new Set(data.applied || []);
@@ -1328,8 +1365,48 @@ document.querySelector('.tabbar').addEventListener('click', e => {
   window.scrollTo(0, 0);
   renderAll();
 });
+/* ---------- 蛋白質快速加（和蛋白質工具同一種紀錄，兩邊都看得到） ---------- */
+function proteinFoods() {
+  const l = Array.isArray(state.pfoods) && state.pfoods.length ? state.pfoods : PROTEIN_PRESETS;
+  return l.filter(f => f && f.id && f.name && Number(f.g) > 0);
+}
+function renderPFoods() {
+  const list = dayRecs(todayKey());
+  $('pfoods').innerHTML = proteinFoods().map(f => {
+    const n = list.filter(r => r.foodId === f.id).length;
+    const k = recKcal({ foodId: f.id, name: f.name });
+    return `<div class="pfood" data-pid="${esc(f.id)}">
+      <button class="pfood-minus" data-pact="minus" aria-label="${esc(f.name)} 減 1 份">−</button>
+      <button class="pfood-plus" data-pact="plus" aria-label="${esc(f.name)} 加 1 份">
+        <span class="pfood-name">${esc(f.name)}</span>
+        <span class="pfood-unit">${esc(f.unit)}<br>${fmt(Number(f.g), 1)}g・${k.unknown ? '熱量?' : fmt(k.v) + '卡'}</span>
+      </button>
+      <span class="pfood-icon">+</span>
+      ${n ? `<span class="pfood-count">${n}</span>` : ''}
+    </div>`;
+  }).join('');
+}
+$('pfoods').addEventListener('click', e => {
+  const btn = e.target.closest('[data-pact]');
+  if (!btn) return;
+  const f = proteinFoods().find(x => x.id === btn.closest('.pfood').dataset.pid);
+  if (!f) return;
+  if (btn.dataset.pact === 'plus') {
+    const rec = addRec({ id: uid(), date: todayKey(), time: nowHM(), slot: autoSlot(), foodId: f.id, name: f.name, unit: f.unit, g: Number(f.g) });
+    const k = recKcal(rec);
+    renderAll();
+    toast(`${f.name} +${fmt(Number(f.g), 1)}g${k.unknown ? '' : `（約 ${fmt(k.v)} 大卡）`}`, () => removeRec(rec.date, rec.id));
+  } else {
+    const list = dayRecs(todayKey());
+    let rec = null;
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].foodId === f.id) { rec = removeRec(todayKey(), list[i].id); break; }
+    renderAll();
+    toast(rec ? `${f.name} −1 份（−${fmt(Number(rec.g), 1)}g）` : `今天還沒有記錄${f.name}`, rec ? () => addRec(rec) : null);
+  }
+});
+
 function renderAll() {
-  renderSummary(); renderDraft(); renderMeals(); renderRepeat(); renderFoodResults();
+  renderSummary(); renderDraft(); renderMeals(); renderRepeat(); renderFoodResults(); renderPFoods();
   renderToday(); renderBodyForm(); renderChart(); renderRisk(); renderWeek(); renderAdaptive(); renderSettings();
 }
 let lastDay = todayKey();

@@ -919,6 +919,20 @@ $('restore-presets').onclick = () => {
 /* ---------- Google 試算表同步 ---------- */
 let syncing = false, syncTimer = null;
 
+// 送到 Apps Script，逾時就中斷，避免手機連線卡住時一直停在「同步中」
+async function postJSON(url, body, ms = 20000) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: ctl.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  } catch (e) {
+    if (ctl.signal.aborted) throw new Error('連線逾時，稍後會自動重試');
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
 function renderSyncStatus(text) {
   const s = state.sync;
   let dot = '', msg;
@@ -972,9 +986,7 @@ async function runSync(manual) {
   renderSyncStatus('同步中…');
   const ops = state.pending.slice();
   try {
-    const res = await fetch(s.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ops }) });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
+    const data = await postJSON(s.url, { ops });
     if (!data.ok) throw new Error(data.error || '伺服器錯誤');
     const applied = new Set(data.applied || []);
     state.pending = state.pending.filter(op => !applied.has(op.opId));
@@ -1111,8 +1123,7 @@ async function loadSeedKb() {
 async function refreshKb(manual) {
   if (!state.sync.url) { if (manual) toast('尚未設定同步網址，目前使用內建知識庫'); return; }
   try {
-    const res = await fetch(state.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'kb' }) });
-    const data = await res.json();
+    const data = await postJSON(state.sync.url, { action: 'kb' }, 30000);
     if (!data.ok || !data.kb) throw new Error();
     kb.checkedAt = Date.now();
     const total = KB_NAMES.reduce((s, n) => s + (data.kb[n] || []).length, 0);
