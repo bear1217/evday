@@ -50,6 +50,11 @@
   .btn-orange { background: var(--orange); color: #fff; }
   .btn-gray { background: var(--card2); }
   .btn-red { background: var(--minus-bg); color: var(--red); }
+  .combo-box { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--card2); }
+  .combo-box .prev-item { border-color: var(--border); }
+  .combo-box select { padding: 7px 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); font-size: 14px; }
+  .combo-box select.food-sel { flex: 1; min-width: 0; }
+  .combo-box .totals div { background: var(--card); }
   .mini { padding: 7px 10px; border-radius: 8px; background: var(--card2); font-size: 13px; font-weight: 600; color: var(--blue); white-space: nowrap; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { padding: 8px 12px; border-radius: 18px; background: var(--card2); font-size: 14px; font-weight: 600; }
@@ -171,11 +176,32 @@
   <div class="label"><span>再吃一次</span><span>近 30 天</span></div>
   <div class="card" id="repeat-list"></div>
 
-  <div class="label"><span>手動加入（離線可用）</span></div>
+  <div class="label"><span>搜尋食物（離線可用）</span><span id="kb-count"></span></div>
   <div class="card">
-    <input class="field" id="food-q" type="search" placeholder="搜尋食物庫，例如：茶葉蛋、排骨、拿鐵" autocomplete="off">
+    <input class="field" id="food-q" type="search" placeholder="例如：巧克力土司、雞腿便當加滷蛋、2 顆茶葉蛋" autocomplete="off">
     <div id="food-results"></div>
-    <div class="hint">食物庫目前只有熱量和蛋白質，碳水與脂肪會留空。</div>
+    <div id="food-combo"></div>
+    <div id="food-fallback" hidden>
+      <div class="hint">找不到合適的？</div>
+      <div class="grid2" style="margin-top:6px">
+        <button class="btn btn-gray" id="ask-claude">請 Claude 估算</button>
+        <button class="btn btn-gray" id="open-manual">手動輸入</button>
+      </div>
+    </div>
+    <div id="manual-form" hidden style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
+      <div class="grid2">
+        <input class="field" id="m-name" placeholder="食物名稱" maxlength="20" style="grid-column:1/-1">
+        <input class="field" id="m-unit" placeholder="份量，例如：1 片" maxlength="20">
+        <input class="field" id="m-kcal" type="number" inputmode="decimal" placeholder="熱量（大卡）＊">
+        <input class="field" id="m-protein" type="number" inputmode="decimal" placeholder="蛋白質 g＊">
+        <input class="field" id="m-carbs" type="number" inputmode="decimal" placeholder="碳水 g">
+        <input class="field" id="m-fat" type="number" inputmode="decimal" placeholder="脂肪 g">
+      </div>
+      <div class="err" id="m-err"></div>
+      <button class="btn btn-orange" id="m-save" style="margin-top:10px">記錄並存進食物庫</button>
+      <div class="hint">包裝上有營養標示時最準。＊為必填。</div>
+    </div>
+    <div class="hint">打字後依序幫你找：① 資料庫名稱（含常見寫法，例如土司＝吐司）② 自動拆成資料庫裡的食材組合 ③ 請 Claude 估算或手動輸入。組合與手動輸入的食物會存進食物庫，下次直接查得到。</div>
   </div>
 </section>
 
@@ -347,12 +373,73 @@ try {
   }
 } catch (e) {}
 
-/* ---------- 食物庫（和蛋白質工具共用 kb-seed.json） ---------- */
-let kbFoods = [];
+/* ---------- 食物庫：自己學到的 ＞ 試算表 ＞ 內建 kb-seed.json ---------- */
+const KB_KEY = 'kcalTracker.kb';
+const SYNONYMS = [
+  ['鷄', '雞'], ['麪', '麵'], ['臺', '台'], ['土司', '吐司'], ['起士', '起司'], ['芝士', '起司'], ['牛奶', '鮮奶'],
+  ['豆乳', '豆漿'], ['那堤', '拿鐵'], ['蕃茄', '番茄'], ['魯肉', '滷肉'], ['珍奶', '珍珠奶茶'], ['番薯', '地瓜'],
+  ['甘藷', '地瓜'], ['三文魚', '鮭魚'], ['吞拿魚', '鮪魚'], ['飯盒', '便當'], ['炸雞排', '雞排'], ['鹹酥雞', '鹽酥雞'],
+  ['漢堡包', '漢堡'], ['優格乳', '優酪乳'], ['蛋白粉', '乳清'], ['高蛋白粉', '乳清'], ['花生醬吐司', '花生厚片'],
+];
+const normalize = s => {
+  let t = String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
+  for (const [a, b] of SYNONYMS) t = t.split(a).join(b);
+  return t;
+};
+const coreName = n => normalize(String(n).replace(/（[^）]*）|\([^)]*\)/g, '')).replace(/\s+/g, '');
+const enabledFood = f => !/^(n|no|否|false|0)$/i.test(String(f['啟用'] || '').trim());
+let kbCache = { version: '', seed: [], sheet: [], learned: [], checkedAt: 0 };
+try { const raw = localStorage.getItem(KB_KEY); if (raw) kbCache = Object.assign(kbCache, JSON.parse(raw)); } catch (e) {}
+function saveKbCache() { try { localStorage.setItem(KB_KEY, JSON.stringify(kbCache)); } catch (e) {} }
+let kbFoods = [], coreIndex = [];
+function rebuildFoods() {
+  const seen = new Set(), out = [];
+  for (const f of [...kbCache.learned, ...kbCache.sheet, ...kbCache.seed]) {
+    const k = f['名稱'] + '|' + f['份量'];
+    if (seen.has(k)) continue;
+    seen.add(k);
+    if (enabledFood(f)) out.push(f);
+  }
+  kbFoods = out;
+  coreIndex = out.map(f => ({ f, core: coreName(f['名稱']), hay: normalize([f['名稱'], f['分類'], f['備註']].join(' ')) }));
+}
+rebuildFoods();
 fetch('../kb-seed.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).then(d => {
-  if (d && Array.isArray(d['食物庫'])) { kbFoods = d['食物庫'].filter(f => !/^(n|no|否|false|0)$/i.test(String(f['啟用'] || ''))); renderAll(); }
+  if (!d || !Array.isArray(d['食物庫']) || (kbCache.seed.length && kbCache.version === d.version)) return;
+  kbCache.seed = d['食物庫']; kbCache.version = d.version;
+  saveKbCache(); rebuildFoods(); renderAll();
 }).catch(() => {});
+async function refreshKbFromSheet(force) {
+  if (!state.sync.url || (!force && Date.now() - (kbCache.checkedAt || 0) < 6 * 3600e3)) return;
+  try {
+    const res = await fetch(state.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'kb' }) });
+    const data = await res.json();
+    if (!data.ok || !data.kb) return;
+    kbCache.checkedAt = Date.now();
+    kbCache.sheet = data.kb['食物庫'] || [];
+    const inSheet = new Set(kbCache.sheet.map(f => f['名稱'] + '|' + f['份量']));
+    kbCache.learned = kbCache.learned.filter(f => !inSheet.has(f['名稱'] + '|' + f['份量']));
+    saveKbCache(); rebuildFoods(); renderAll();
+  } catch (e) {}
+}
 function kbById(id) { return kbFoods.find(f => f.id === id); }
+// 新學到的食物：先存在手機，有設定同步就一起寫進試算表的「食物庫」
+function learnRows(rows) {
+  rows = rows.filter(r => r['名稱'] && r['蛋白質g'] != null && r['熱量kcal'] != null);
+  if (!rows.length) return [];
+  const added = rows.map(r => Object.assign({ id: 'u' + uid(), 啟用: 'Y' }, r));
+  const keys = new Set(added.map(f => f['名稱'] + '|' + f['份量']));
+  kbCache.learned = [...added, ...kbCache.learned.filter(f => !keys.has(f['名稱'] + '|' + f['份量']))];
+  saveKbCache(); rebuildFoods();
+  if (state.sync.url) fetch(state.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'kbAppend', sheet: '食物庫', rows }) }).catch(() => {});
+  return added;
+}
+const foodRec = (f, mult = 1, extra = {}) => Object.assign({
+  id: uid(), date: todayKey(), time: nowHM(), slot: autoSlot(), foodId: 'kb' + f.id, name: f['名稱'],
+  unit: f['份量'] + (mult !== 1 ? ` ×${mult}` : ''), g: round1((Number(f['蛋白質g']) || 0) * mult),
+  kcal: round1((num(f['熱量kcal']) || 0) * mult), carbs: num(f['碳水g']) == null ? null : round1(num(f['碳水g']) * mult),
+  fat: num(f['脂肪g']) == null ? null : round1(num(f['脂肪g']) * mult), source: 'manual', mealId: 'm' + uid(),
+}, extra);
 
 /* ---------- 計算 ---------- */
 function latestBody(field, beforeKey) {
@@ -590,11 +677,7 @@ $('prev-ok').onclick = () => {
 const round1 = v => (v == null ? null : Math.round(v * 10) / 10);
 
 function learnFoods(items) {
-  if (!state.sync.url) return;
-  const rows = items.map(i => ({ 名稱: i.name, 分類: '照片辨識', 份量: i.portion, 蛋白質g: i.protein, 熱量kcal: i.kcal, 備註: 'Claude 照片估計' }))
-    .filter(r => r['蛋白質g'] != null);
-  if (!rows.length) return;
-  fetch(state.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'kbAppend', sheet: '食物庫', rows }) }).catch(() => {});
+  learnRows(items.map(i => ({ 名稱: i.name, 分類: '照片辨識', 份量: i.portion, 蛋白質g: i.protein, 熱量kcal: i.kcal, 碳水g: i.carbs, 脂肪g: i.fat, 備註: 'Claude 估計' })));
 }
 
 $('parse-btn').onclick = () => {
@@ -703,28 +786,162 @@ $('repeat-list').addEventListener('click', e => {
   toast(`已記錄「${c.items.map(r => r.name).join('、')}」（${slot}）`, () => recs.forEach(r => removeRec(r.date, r.id)));
 });
 
+/* ---------- 搜尋食物：① 名稱（含同義字）② 拆解組合 ③ Claude 估算或手動輸入 ---------- */
+const foodRow = (f, attr) => `
+  <div class="row"><div class="row-main">${esc(f['名稱'])}<small>${esc(f['份量'])}${f['備註'] ? '・' + esc(f['備註']) : ''}</small></div>
+  <div class="row-val"><b>${fmt(Number(f['熱量kcal']))}</b> 大卡<br>蛋白質 ${fmt(Number(f['蛋白質g']), 1)}g</div>
+  <button class="mini" ${attr}="${esc(f.id)}">記錄</button></div>`;
+
+function searchFoods(q, limit) {
+  const nq = normalize(q);
+  if (!nq) return [];
+  const terms = nq.split(' '), whole = nq.replace(/\s/g, '');
+  const out = [];
+  for (const x of coreIndex) {
+    if (!terms.every(t => x.hay.includes(t))) continue;
+    const rank = x.core === whole ? 0 : x.core.startsWith(whole) ? 1 : x.core.includes(whole) ? 2 : 3;
+    out.push([rank, x.core.length, x.f]);
+  }
+  out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return out.slice(0, limit).map(x => x[2]);
+}
+
+const CN_NUM = { 半: 0.5, 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5 };
+const MEASURE = '顆個片碗杯份條塊匙包罐盒支串根隻瓶';
+function qtyBefore(text) {
+  const m = new RegExp(`(\\d+(?:\\.\\d+)?|[半一二兩三四五])[${MEASURE}]?$`).exec(text);
+  if (!m) return 1;
+  const v = CN_NUM[m[1]] != null ? CN_NUM[m[1]] : Number(m[1]);
+  return v > 0 && v <= 20 ? v : 1;
+}
+function candidatesFor(seg) {
+  return coreIndex.filter(x => x.core.includes(seg)).map(x => ({
+    f: x.f, core: x.core,
+    base: (x.core === seg ? 0 : x.core.startsWith(seg) ? 1 : x.core.endsWith(seg) ? 1.2 : 2) + (/\s/.test(x.f['名稱']) ? 0.5 : 0),
+  }));
+}
+function decompose(q) {
+  const s = normalize(q).replace(/\s+/g, '');
+  const comps = [];
+  let i = 0, skipped = '';
+  while (i < s.length) {
+    let found = null;
+    for (let L = Math.min(10, s.length - i); L >= 2 && !found; L--) {
+      const seg = s.substr(i, L);
+      const cands = candidatesFor(seg);
+      if (cands.length) found = { seg, cands };
+    }
+    if (found) { found.mult = qtyBefore(skipped); comps.push(found); i += found.seg.length; skipped = ''; }
+    else { skipped += s[i]; i++; }
+  }
+  const order = c => c.slice().sort((a, b) => a.score - b.score || a.core.length - b.core.length);
+  comps.forEach(c => c.cands.forEach(x => { x.score = x.base; }));
+  const bready = comps.some(c => ['主食', '麵包甜點', '早餐店'].includes(order(c.cands)[0].f['分類']));
+  comps.forEach(c => {
+    c.cands.forEach(x => { x.score = x.base - (bready && x.f['分類'] === '配料醬料' ? 1.5 : 0); });
+    c.cands = order(c.cands).slice(0, 8).map(x => x.f);
+    c.idx = 0;
+  });
+  return comps;
+}
+
+let combo = null;
+function comboTotals() {
+  const t = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+  for (const c of combo.comps) {
+    const f = c.cands[c.idx];
+    t.kcal += (Number(f['熱量kcal']) || 0) * c.mult; t.protein += (Number(f['蛋白質g']) || 0) * c.mult;
+    t.carbs += (Number(f['碳水g']) || 0) * c.mult; t.fat += (Number(f['脂肪g']) || 0) * c.mult;
+  }
+  return t;
+}
+function renderCombo() {
+  if (!combo || !combo.comps.length) { $('food-combo').innerHTML = ''; return; }
+  const mults = [0.5, 1, 1.5, 2, 3, 4];
+  const t = comboTotals();
+  $('food-combo').innerHTML = `<div class="combo-box">
+    <div class="hint" style="margin:0 0 4px">資料庫沒有「${esc(combo.q)}」，${combo.comps.length > 1 ? '用食材組合估算' : '相近的是'}：</div>
+    ${combo.comps.map((c, i) => `<div class="prev-item">
+      <select class="food-sel" data-cidx="${i}" aria-label="選擇食物">${c.cands.map((f, j) => `<option value="${j}" ${j === c.idx ? 'selected' : ''}>${esc(f['名稱'])}・${esc(f['份量'])}・${fmt(Number(f['熱量kcal']))} 大卡</option>`).join('')}</select>
+      <select data-cmult="${i}" aria-label="份量倍數">${(mults.includes(c.mult) ? mults : [...mults, c.mult].sort((a, b) => a - b)).map(m => `<option value="${m}" ${m === c.mult ? 'selected' : ''}>×${m}</option>`).join('')}</select>
+      <button class="x" data-cdel="${i}" aria-label="移除">×</button></div>`).join('')}
+    <div class="totals">${[['熱量', t.kcal, '大卡'], ['蛋白質', t.protein, 'g'], ['碳水', t.carbs, 'g'], ['脂肪', t.fat, 'g']].map(([n, v, u]) => `<div>${n}<b>${fmt(v)}</b>${u}</div>`).join('')}</div>
+    <button class="btn btn-orange" id="combo-ok" style="margin-top:10px">記錄「${esc(combo.q)}」並存進食物庫</button>
+    <div class="hint">可以換成其他食物或調整份量，例如把「巧克力」換成「巧克力醬」。</div></div>`;
+}
+
 function renderFoodResults() {
-  const q = $('food-q').value.trim().toLowerCase();
-  if (!q) { $('food-results').innerHTML = ''; return; }
-  const terms = q.split(/\s+/);
-  const list = kbFoods.filter(f => terms.every(t => [f['名稱'], f['分類'], f['備註']].join(' ').toLowerCase().includes(t))).slice(0, 8);
-  $('food-results').innerHTML = list.length ? list.map(f => `
-    <div class="row"><div class="row-main">${esc(f['名稱'])}<small>${esc(f['份量'])}${f['備註'] ? '・' + esc(f['備註']) : ''}</small></div>
-    <div class="row-val"><b>${fmt(Number(f['熱量kcal']))}</b> 大卡<br>蛋白質 ${fmt(Number(f['蛋白質g']))}g</div>
-    <button class="mini" data-addfood="${esc(f.id)}">記錄</button></div>`).join('') : `<div class="empty">${kbFoods.length ? '找不到符合的食物' : '食物庫載入中…'}</div>`;
+  const q = $('food-q').value.trim();
+  $('kb-count').textContent = kbFoods.length ? `${kbFoods.length} 種食物` : '';
+  if (!q) { $('food-results').innerHTML = ''; combo = null; renderCombo(); $('food-fallback').hidden = true; return; }
+  const list = searchFoods(q, 8);
+  $('food-results').innerHTML = list.length ? list.map(f => foodRow(f, 'data-addfood')).join('') : (kbFoods.length ? '' : '<div class="empty">食物庫載入中…</div>');
+  if (list.length) combo = null;
+  else if (!combo || combo.q !== q) { const comps = decompose(q); combo = comps.length ? { q, comps } : null; }
+  renderCombo();
+  $('food-fallback').hidden = false;
+  if (!list.length && !combo && kbFoods.length) $('food-results').innerHTML = `<div class="empty">資料庫裡找不到「${esc(q)}」</div>`;
 }
 $('food-q').addEventListener('input', renderFoodResults);
-$('food-q').addEventListener('focus', () => document.body.classList.add('typing'));
-$('food-q').addEventListener('blur', () => setTimeout(() => document.body.classList.remove('typing'), 300));
 $('food-results').addEventListener('click', e => {
   const b = e.target.closest('[data-addfood]');
   if (!b) return;
   const f = kbById(b.dataset.addfood);
   if (!f) return;
-  const rec = addRec({ id: uid(), date: todayKey(), time: nowHM(), slot: autoSlot(), foodId: 'kb' + f.id, name: f['名稱'], unit: f['份量'], g: Number(f['蛋白質g']) || 0, kcal: num(f['熱量kcal']), source: 'manual', mealId: 'm' + uid() });
+  const rec = addRec(foodRec(f, qtyBefore(normalize($('food-q').value).replace(/\s+/g, '').split(coreName(f['名稱']))[0] || '')));
   renderAll();
   toast(`已記錄 ${f['名稱']}（${fmt(rec.kcal)} 大卡）`, () => removeRec(rec.date, rec.id));
 });
+$('food-combo').addEventListener('change', e => {
+  const s = e.target.closest('[data-cidx]'), m = e.target.closest('[data-cmult]');
+  if (s) combo.comps[Number(s.dataset.cidx)].idx = Number(s.value);
+  if (m) combo.comps[Number(m.dataset.cmult)].mult = Number(m.value);
+  renderCombo();
+});
+$('food-combo').addEventListener('click', e => {
+  const d = e.target.closest('[data-cdel]');
+  if (d) { combo.comps.splice(Number(d.dataset.cdel), 1); if (!combo.comps.length) combo = null; renderCombo(); return; }
+  if (!e.target.closest('#combo-ok') || !combo) return;
+  const t = comboTotals();
+  const parts = combo.comps.map(c => { const f = c.cands[c.idx]; return `${f['名稱']} ${f['份量']}${c.mult !== 1 ? ' ×' + c.mult : ''}`; }).join('＋');
+  const hasMacro = combo.comps.every(c => num(c.cands[c.idx]['碳水g']) != null);
+  const [f] = learnRows([{ 名稱: combo.q.slice(0, 20), 分類: '自訂組合', 份量: '1 份', 蛋白質g: round1(t.protein), 熱量kcal: round1(t.kcal), 碳水g: hasMacro ? round1(t.carbs) : '', 脂肪g: hasMacro ? round1(t.fat) : '', 備註: parts.slice(0, 80) }]);
+  const rec = addRec(foodRec(f, 1, { foodId: 'kc-' + f['名稱'] }));
+  $('food-q').value = ''; combo = null;
+  renderAll();
+  toast(`已記錄「${f['名稱']}」${fmt(rec.kcal)} 大卡，也存進食物庫了`, () => removeRec(rec.date, rec.id));
+});
+
+$('ask-claude').onclick = async () => {
+  const q = $('food-q').value.trim();
+  const text = `請估算這份食物的營養（沒有照片，只有文字描述）：${q}\n請依照專案指示的 kcal-v1 格式回傳 JSON。`;
+  toast((await copyText(text)) ? '已複製。貼到 Claude 的「熱量記錄」專案送出，再把回傳的 JSON 貼到上面的輸入框' : '複製失敗，請直接在 Claude 輸入食物名稱');
+};
+$('open-manual').onclick = () => {
+  $('manual-form').hidden = false;
+  if (!$('m-name').value) $('m-name').value = $('food-q').value.trim().slice(0, 20);
+  $('m-kcal').focus();
+};
+$('m-save').onclick = () => {
+  const name = $('m-name').value.trim(), unit = $('m-unit').value.trim() || '1 份';
+  const kcal = num($('m-kcal').value), p = num($('m-protein').value), c = num($('m-carbs').value), fat = num($('m-fat').value);
+  if (!name) { $('m-err').textContent = '請輸入食物名稱'; return; }
+  if (kcal == null || kcal < 0 || kcal > 3000) { $('m-err').textContent = '請輸入熱量（0～3000 大卡）'; return; }
+  if (p == null || p < 0 || p > 300) { $('m-err').textContent = '請輸入蛋白質（0～300g，沒有就填 0）'; return; }
+  if ((c != null && (c < 0 || c > 1000)) || (fat != null && (fat < 0 || fat > 1000))) { $('m-err').textContent = '碳水、脂肪的數字不太對，請再確認'; return; }
+  $('m-err').textContent = '';
+  const [f] = learnRows([{ 名稱: name, 分類: '手動輸入', 份量: unit, 蛋白質g: p, 熱量kcal: kcal, 碳水g: c == null ? '' : c, 脂肪g: fat == null ? '' : fat, 備註: '自己輸入' }]);
+  const rec = addRec(foodRec(f, 1, { foodId: 'kc-' + name }));
+  ['m-name', 'm-unit', 'm-kcal', 'm-protein', 'm-carbs', 'm-fat', 'food-q'].forEach(id => { $(id).value = ''; });
+  $('manual-form').hidden = true; combo = null;
+  renderAll();
+  toast(`已記錄「${name}」${fmt(rec.kcal)} 大卡，也存進食物庫了`, () => removeRec(rec.date, rec.id));
+};
+['food-q', 'm-name', 'm-unit', 'm-kcal', 'm-protein', 'm-carbs', 'm-fat'].forEach(id => {
+  $(id).addEventListener('focus', () => document.body.classList.add('typing'));
+  $(id).addEventListener('blur', () => setTimeout(() => { if (!/^(food-q|m-)/.test((document.activeElement || {}).id || '')) document.body.classList.remove('typing'); }, 300));
+});
+['m-name', 'm-unit', 'm-kcal', 'm-protein'].forEach(id => $(id).addEventListener('input', () => { $('m-err').textContent = ''; }));
 
 /* ---------- 今日頁 ---------- */
 const SCORE_VAL = { A: 4, B: 3, C: 2, D: 1, E: 0 };
@@ -812,7 +1029,7 @@ $('picks').addEventListener('click', e => {
   if (!b) return;
   const f = kbById(b.dataset.addfood2);
   if (!f) return;
-  const rec = addRec({ id: uid(), date: todayKey(), time: nowHM(), slot: autoSlot(), foodId: 'kb' + f.id, name: f['名稱'], unit: f['份量'], g: Number(f['蛋白質g']) || 0, kcal: num(f['熱量kcal']), source: 'manual', mealId: 'm' + uid() });
+  const rec = addRec(foodRec(f));
   renderAll();
   toast(`已記錄 ${f['名稱']}`, () => removeRec(rec.date, rec.id));
 });
@@ -989,7 +1206,7 @@ $('t-save').onclick = () => {
   const vals = {};
   for (const [id, k] of [['t-kcal', 'kcal'], ['t-protein', 'protein'], ['t-fat', 'fat'], ['t-carbs', 'carbs'], ['t-fiber', 'fiber'], ['t-sugar', 'sugar'], ['t-sodium', 'sodium']]) {
     const v = num($(id).value);
-    if (!(v >= 0)) { toast('目標要填數字'); return; }
+    if (v == null || v < 0) { toast('目標要填數字'); return; }
     vals[k] = v;
   }
   if (vals.kcal < 1000) { toast('每日熱量低於 1000 大卡太低了，請再確認'); return; }
@@ -1087,8 +1304,9 @@ $('sync-save').onclick = () => {
   }
   save();
   runSync(true);
+  refreshKbFromSheet(true);
 };
-$('sync-now').onclick = () => runSync(true);
+$('sync-now').onclick = () => { runSync(true); refreshKbFromSheet(true); };
 $('sync-url').addEventListener('input', () => { $('sync-err').textContent = ''; });
 window.addEventListener('online', () => scheduleSync(0));
 
@@ -1119,10 +1337,12 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (todayKey() !== lastDay) { lastDay = todayKey(); renderAll(); }
   scheduleSync(0);
+  refreshKbFromSheet(false);
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 renderAll();
 scheduleSync(0);
+refreshKbFromSheet(false);
 </script>
 </body>
 </html>

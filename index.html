@@ -599,14 +599,27 @@ $('foods').addEventListener('click', e => {
   if (el) el.classList.add('pop');
 });
 
+// 常見寫法對照（和熱量工具相同）：搜尋時兩邊都換成同一種寫法再比對
+const SYNONYMS = [
+  ['鷄', '雞'], ['麪', '麵'], ['臺', '台'], ['土司', '吐司'], ['起士', '起司'], ['芝士', '起司'], ['牛奶', '鮮奶'],
+  ['豆乳', '豆漿'], ['那堤', '拿鐵'], ['蕃茄', '番茄'], ['魯肉', '滷肉'], ['珍奶', '珍珠奶茶'], ['番薯', '地瓜'],
+  ['甘藷', '地瓜'], ['三文魚', '鮭魚'], ['吞拿魚', '鮪魚'], ['飯盒', '便當'], ['炸雞排', '雞排'], ['鹹酥雞', '鹽酥雞'],
+  ['漢堡包', '漢堡'], ['優格乳', '優酪乳'], ['蛋白粉', '乳清'], ['高蛋白粉', '乳清'], ['花生醬吐司', '花生厚片'],
+];
+const normText = s => {
+  let t = String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
+  for (const [a, b] of SYNONYMS) t = t.split(a).join(b);
+  return t;
+};
+
 function searchKbFoods(q, limit) {
-  q = q.trim().toLowerCase();
+  q = normText(q);
   if (!q) return { list: [], total: 0 };
   const terms = q.split(/\s+/);
   const scored = [];
   for (const f of kbList('食物庫')) {
-    const name = String(f['名稱']).toLowerCase();
-    const hay = [f['名稱'], f['分類'], f['備註'], f['份量']].join(' ').toLowerCase();
+    const name = normText(f['名稱']);
+    const hay = normText([f['名稱'], f['分類'], f['備註'], f['份量']].join(' '));
     if (!terms.every(t => hay.includes(t))) continue;
     const rank = name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3;
     scored.push([rank, name.length, f]);
@@ -1389,12 +1402,12 @@ function renderFoodSearch() {
   if (!cats.includes(foodCat)) foodCat = '全部';
   $('ai-food-cats').innerHTML = cats.map(c => `<button class="chip ${c === foodCat ? 'active' : ''}" data-food-cat="${esc(c)}">${esc(c)}</button>`).join('');
   document.querySelectorAll('#ai-food-sort button').forEach(b => b.classList.toggle('active', b.dataset.foodSort === foodSort));
-  const q = $('ai-food-q').value.trim().toLowerCase();
+  const q = normText($('ai-food-q').value);
   const g = f => Number(f['蛋白質g']) || 0;
   const kcal = f => Number(f['熱量kcal']) || 0;
   const incomplete = f => /非完整/.test(f['備註'] || '');
   const cp = f => (kcal(f) > 0 && !incomplete(f) ? g(f) / kcal(f) * 100 : 0);
-  let list = all.filter(f => (foodCat === '全部' || f['分類'] === foodCat) && (!q || [f['名稱'], f['分類'], f['備註']].join(' ').toLowerCase().includes(q)));
+  let list = all.filter(f => (foodCat === '全部' || f['分類'] === foodCat) && (!q || q.split(' ').every(t => normText([f['名稱'], f['分類'], f['備註']].join(' ')).includes(t))));
   list.sort((a, b) => (foodSort === 'cp' ? cp(b) - cp(a) : g(b) - g(a)));
   $('ai-food-count').textContent = all.length ? `共 ${list.length} 筆` : '';
   const shown = list.slice(0, 40);

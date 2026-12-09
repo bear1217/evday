@@ -16,11 +16,12 @@ const BODY_HEAD = ['日期', '體重kg', '腰圍cm', '體脂%', '重訓分鐘', 
 const SEED_URL = 'https://bear1217.github.io/evday/kb-seed.json';
 
 const KB = {
-  '食物庫': { head: ['id', '名稱', '分類', '份量', '蛋白質g', '熱量kcal', '備註', '啟用'], key: ['名稱', '份量'], need: ['名稱', '份量', '蛋白質g'], prefix: 'f' },
+  '食物庫': { head: ['id', '名稱', '分類', '份量', '蛋白質g', '熱量kcal', '備註', '啟用', '碳水g', '脂肪g'], key: ['名稱', '份量'], need: ['名稱', '份量', '蛋白質g'], prefix: 'f' },
   '知識庫': { head: ['id', '分類', '標題', '內容', '啟用'], key: ['標題'], need: ['分類', '標題', '內容'], prefix: 't' },
   '測驗題': { head: ['id', '題目', '答案', '解說', '啟用'], key: ['題目'], need: ['題目', '答案', '解說'], prefix: 'q' },
   '建議文案': { head: ['id', '代碼', '文案', '啟用'], key: ['代碼', '文案'], need: ['代碼', '文案'], prefix: 'm' },
 };
+const KB_NUM = ['蛋白質g', '熱量kcal', '碳水g', '脂肪g'];
 
 // 第一次貼上後，在上方函式選單選「setup」按執行：完成授權並建立分頁。
 function setup() {
@@ -41,8 +42,9 @@ function seedKnowledgeBase() {
   const seed = JSON.parse(res.getContentText('UTF-8'));
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const report = Object.keys(KB).map(name => {
+    const filled = fillKbBlanks_(ss, name, seed[name] || []);
     const r = appendKb_(ss, name, seed[name] || []);
-    return name + '：新增 ' + r.added + '、略過 ' + r.skipped;
+    return name + '：新增 ' + r.added + '、略過 ' + r.skipped + (filled ? '、補上空白欄位 ' + filled + ' 筆' : '');
   });
   Logger.log('知識庫匯入完成（版本 ' + seed.version + '）\n' + report.join('\n'));
 }
@@ -250,10 +252,35 @@ function kbSheet_(ss, name) {
     sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
     sh.setFrozenRows(1);
     head.forEach((h, i) => {
-      if (h !== '蛋白質g' && h !== '熱量kcal') sh.getRange(1, i + 1, sh.getMaxRows(), 1).setNumberFormat('@');
+      if (!KB_NUM.includes(h)) sh.getRange(1, i + 1, sh.getMaxRows(), 1).setNumberFormat('@');
     });
   }
+  const head = KB[name].head;
+  const width = sh.getLastColumn();
+  if (width < head.length) sh.getRange(1, width + 1, 1, head.length - width).setValues([head.slice(width)]).setFontWeight('bold');
   return sh;
+}
+
+// 試算表裡已有、但某些欄位是空白的資料，用初始資料補上（不會覆蓋已經有值的格子）
+function fillKbBlanks_(ss, name, rows) {
+  const sh = kbSheet_(ss, name);
+  const values = sh.getDataRange().getValues();
+  if (values.length < 2) return 0;
+  const head = values[0];
+  const byId = {};
+  rows.forEach(r => { if (r && r.id) byId[r.id] = r; });
+  let filled = 0;
+  for (let i = 1; i < values.length; i++) {
+    const seed = byId[values[i][0]];
+    if (!seed) continue;
+    let changed = false;
+    head.forEach((h, j) => {
+      if (h && h !== 'id' && values[i][j] === '' && seed[h] !== undefined && seed[h] !== '') { values[i][j] = seed[h]; changed = true; }
+    });
+    if (changed) filled++;
+  }
+  if (filled) sh.getRange(1, 1, values.length, head.length).setValues(values);
+  return filled;
 }
 
 function kbRows_(sh) {
@@ -284,7 +311,7 @@ function cleanKbRow_(name, row) {
   const o = {};
   KB[name].head.forEach(h => {
     let v = row[h] === undefined || row[h] === null ? '' : row[h];
-    if (h === '蛋白質g' || h === '熱量kcal') {
+    if (KB_NUM.includes(h)) {
       v = v === '' ? '' : Number(v);
       if (v !== '' && !(v >= 0 && v <= 1000)) v = '';
     } else {
