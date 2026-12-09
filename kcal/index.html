@@ -1,0 +1,1128 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="熱量">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<title>熱量追蹤</title>
+<style>
+  :root {
+    --bg: #f2f2f7; --card: #ffffff; --card2: #f2f2f7;
+    --text: #1c1c1e; --text2: #6e6e73; --text3: #a1a1a6; --border: #e3e3e8;
+    --blue: #0a84ff; --green: #30b158; --orange: #ff9f0a; --red: #ff453a; --purple: #8e5cf7;
+    --minus-bg: #fdeceb; --t0: rgba(255,69,58,.18); --t1: rgba(255,159,10,.28); --t2: rgba(48,177,88,.35);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000; --card: #1c1c1e; --card2: #2c2c2e; --text: #f2f2f7; --text2: #a1a1a6; --text3: #6e6e73; --border: #38383a; --minus-bg: #3a1d1c; }
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { background: var(--bg); color: var(--text); }
+  body { font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif; -webkit-text-size-adjust: 100%; padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  input, textarea, select { font: inherit; color: var(--text); }
+  button { font: inherit; color: inherit; border: none; background: none; cursor: pointer; touch-action: manipulation; }
+
+  .page { display: none; max-width: 520px; margin: 0 auto; padding: 0 14px; }
+  .page.active { display: block; }
+  .page-top { height: calc(6px + env(safe-area-inset-top)); }
+  .sticky { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: calc(10px + env(safe-area-inset-top)) 14px 8px; margin: 0 -14px; }
+  body.typing .sticky { position: static; }
+
+  .card { background: var(--card); border-radius: 16px; padding: 14px; }
+  .label { font-size: 13px; color: var(--text2); font-weight: 600; margin: 16px 4px 8px; display: flex; justify-content: space-between; gap: 8px; }
+  .label span:last-child { font-weight: 500; }
+  .hint { font-size: 12px; color: var(--text2); line-height: 1.6; margin-top: 8px; }
+  .err { color: var(--red); font-size: 13px; margin-top: 6px; line-height: 1.5; }
+  .err:empty { display: none; }
+  .stack > * + * { margin-top: 10px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .field { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--card2); font-size: 16px; }
+  textarea.field { min-height: 96px; resize: vertical; font-family: ui-monospace, Menlo, monospace; font-size: 13px; line-height: 1.4; }
+  .btn { width: 100%; padding: 14px; border-radius: 12px; font-size: 16px; font-weight: 600; }
+  .btn-blue { background: var(--blue); color: #fff; }
+  .btn-orange { background: var(--orange); color: #fff; }
+  .btn-gray { background: var(--card2); }
+  .btn-red { background: var(--minus-bg); color: var(--red); }
+  .mini { padding: 7px 10px; border-radius: 8px; background: var(--card2); font-size: 13px; font-weight: 600; color: var(--blue); white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { padding: 8px 12px; border-radius: 18px; background: var(--card2); font-size: 14px; font-weight: 600; }
+  .chip.active { background: var(--blue); color: #fff; }
+  .step { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; background: var(--orange); color: #fff; font-size: 13px; font-weight: 700; align-items: center; justify-content: center; margin-right: 6px; }
+
+  .sum-top { display: flex; justify-content: space-between; align-items: flex-start; }
+  .sum-big { font-size: 32px; font-weight: 700; line-height: 1; }
+  .sum-big small { font-size: 15px; color: var(--text2); font-weight: 500; }
+  .sum-sub { font-size: 12px; color: var(--text2); margin-top: 4px; }
+  .sum-right { font-size: 12px; color: var(--text2); text-align: right; line-height: 1.5; }
+  .macros { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .macro { font-size: 11px; color: var(--text2); }
+  .macro b { display: block; font-size: 13px; color: var(--text); }
+  .bar { height: 6px; background: var(--card2); border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; }
+
+  .prev-item { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .prev-item:last-of-type { border-bottom: none; }
+  .prev-main { flex: 1; min-width: 0; font-size: 15px; line-height: 1.35; }
+  .prev-main small { display: block; color: var(--text2); font-size: 12px; }
+  .conf-低 { color: var(--orange); font-weight: 600; }
+  .prev-item select { padding: 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--card2); font-size: 14px; }
+  .x { color: var(--text3); font-size: 20px; width: 34px; height: 34px; flex-shrink: 0; }
+  .totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+  .totals div { background: var(--card2); border-radius: 10px; padding: 8px 4px; text-align: center; font-size: 11px; color: var(--text2); }
+  .totals b { display: block; font-size: 16px; color: var(--text); }
+  .score { display: inline-flex; width: 26px; height: 26px; border-radius: 8px; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; color: #fff; background: var(--text3); }
+  .score.A { background: var(--green); } .score.B { background: #7cc35a; } .score.C { background: var(--orange); } .score.D { background: #ff7a45; } .score.E { background: var(--red); }
+
+  .meal { padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .meal:last-child { border-bottom: none; }
+  .meal-head { display: flex; align-items: center; gap: 8px; }
+  .meal-title { flex: 1; font-size: 15px; font-weight: 600; }
+  .meal-title small { font-weight: 500; color: var(--text2); font-size: 12px; margin-left: 4px; }
+  .meal-kcal { font-weight: 700; font-size: 15px; white-space: nowrap; }
+  .meal-items { font-size: 13px; color: var(--text2); margin-top: 4px; line-height: 1.5; }
+  .meal-note { font-size: 12px; color: var(--text2); margin-top: 4px; }
+  .empty { text-align: center; color: var(--text3); font-size: 14px; padding: 16px 0; }
+
+  .row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .row:last-child { border-bottom: none; }
+  .row-main { flex: 1; min-width: 0; font-size: 15px; line-height: 1.35; }
+  .row-main small { display: block; color: var(--text2); font-size: 12px; }
+  .row-val { text-align: right; font-size: 13px; color: var(--text2); white-space: nowrap; line-height: 1.35; }
+  .row-val b { color: var(--text); font-size: 15px; }
+
+  .ring-wrap { display: flex; justify-content: center; }
+  .ring-center { font-size: 30px; font-weight: 700; fill: var(--text); }
+  .ring-sub { font-size: 13px; fill: var(--text2); }
+  .ai-line { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 15px; line-height: 1.55; }
+  .ai-line:last-child { border-bottom: none; }
+  .ai-line i { flex-shrink: 0; width: 8px; height: 8px; border-radius: 4px; margin-top: 8px; background: var(--blue); }
+  .ai-line.good i { background: var(--green); } .ai-line.warn i { background: var(--orange); } .ai-line.bad i { background: var(--red); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat { background: var(--card2); border-radius: 12px; padding: 10px 12px; }
+  .stat span { font-size: 12px; color: var(--text2); }
+  .stat b { display: block; font-size: 20px; margin-top: 2px; }
+  .stat small { font-size: 12px; color: var(--text2); }
+  .risk { display: flex; align-items: center; gap: 12px; }
+  .risk-badge { font-size: 20px; font-weight: 800; padding: 8px 14px; border-radius: 12px; }
+  .risk-低 { background: var(--t2); color: var(--green); } .risk-中 { background: var(--t1); color: #c77700; } .risk-高 { background: var(--t0); color: var(--red); } .risk-資料不足 { background: var(--card2); color: var(--text2); font-size: 15px; }
+  .chart { width: 100%; height: 170px; }
+
+  .set-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 16px; gap: 10px; }
+  .set-row:last-child { border-bottom: none; }
+  .set-row input, .set-row select { width: 120px; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--card2); font-size: 16px; text-align: right; }
+  .set-row small { color: var(--text2); font-size: 12px; display: block; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 6px; vertical-align: 1px; background: var(--text3); }
+  .dot.ok { background: var(--green); } .dot.bad { background: var(--red); } .dot.wait { background: var(--orange); }
+
+  .tabbar { position: fixed; bottom: 0; left: 0; right: 0; z-index: 10; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border-top: 1px solid var(--border); padding: 6px 0 calc(6px + env(safe-area-inset-bottom)); }
+  .tab { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--text3); padding: 4px 0; }
+  .tab svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .tab.active { color: var(--orange); }
+  .toast { position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); background: rgba(28,28,30,.95); color: #fff; padding: 12px 14px; border-radius: 14px; font-size: 14px; line-height: 1.5; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; width: calc(100% - 28px); max-width: 480px; z-index: 20; display: flex; align-items: center; gap: 10px; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  .toast-msg { flex: 1; white-space: pre-line; }
+  .toast-undo { color: #64d2ff; font-weight: 700; padding: 8px 6px; }
+</style>
+</head>
+<body>
+
+<!-- 記錄 -->
+<section class="page active" id="page-log">
+  <div class="sticky"><div class="card" id="summary"></div></div>
+
+  <div class="label"><span>拍照記錄一餐</span></div>
+  <div class="card stack">
+    <div style="font-size:15px;line-height:1.6"><span class="step">1</span>在 Claude App 的「熱量記錄」專案拍照送出</div>
+    <button class="btn btn-gray" id="copy-status">複製今日狀況（和照片一起貼給 Claude）</button>
+    <div style="font-size:15px;line-height:1.6"><span class="step">2</span>複製 Claude 回傳的 JSON，貼到下面</div>
+    <textarea class="field" id="json-in" placeholder='貼上 Claude 回傳的內容，例如 { "format": "kcal-v1", "items": [ … ] }' autocomplete="off" autocapitalize="off" spellcheck="false"></textarea>
+    <div class="grid2">
+      <button class="btn btn-gray" id="paste-btn">從剪貼簿貼上</button>
+      <button class="btn btn-orange" id="parse-btn">解析</button>
+    </div>
+    <div class="err" id="json-err"></div>
+  </div>
+
+  <div id="preview-wrap" hidden>
+    <div class="label"><span>確認這一餐</span><span id="prev-meal"></span></div>
+    <div class="card">
+      <div class="chips" id="prev-slots" style="margin-bottom:6px"></div>
+      <div id="prev-items"></div>
+      <div class="totals" id="prev-totals"></div>
+      <div id="prev-health" class="hint"></div>
+      <div class="grid2" style="margin-top:12px">
+        <button class="btn btn-gray" id="prev-cancel">取消</button>
+        <button class="btn btn-orange" id="prev-ok">確認記錄</button>
+      </div>
+      <div class="hint">份量可以調整倍數（例如只吃一半選 ×0.5）。確認後蛋白質會自動同步到蛋白質工具。</div>
+    </div>
+  </div>
+
+  <div class="label"><span>今天的餐</span><span id="meal-count"></span></div>
+  <div class="card" id="today-meals"></div>
+
+  <div class="label"><span>再吃一次</span><span>近 30 天</span></div>
+  <div class="card" id="repeat-list"></div>
+
+  <div class="label"><span>手動加入（離線可用）</span></div>
+  <div class="card">
+    <input class="field" id="food-q" type="search" placeholder="搜尋食物庫，例如：茶葉蛋、排骨、拿鐵" autocomplete="off">
+    <div id="food-results"></div>
+    <div class="hint">食物庫目前只有熱量和蛋白質，碳水與脂肪會留空。</div>
+  </div>
+</section>
+
+<!-- 今日 -->
+<section class="page" id="page-today">
+  <div class="page-top"></div>
+  <div class="label"><span id="today-title"></span><span id="today-score"></span></div>
+  <div class="card">
+    <div class="ring-wrap" id="ring"></div>
+    <div class="stats" id="today-stats" style="margin-top:8px"></div>
+  </div>
+  <div class="label"><span>營養素</span><span>已吃／目標</span></div>
+  <div class="card" id="nutrients"></div>
+  <div class="label"><span>下一餐、明天怎麼吃</span></div>
+  <div class="card" id="advice"></div>
+  <div class="label"><span>下一餐可以選</span><span id="pick-label"></span></div>
+  <div class="card" id="picks"></div>
+</section>
+
+<!-- 趨勢 -->
+<section class="page" id="page-trend">
+  <div class="page-top"></div>
+  <div class="label"><span>今天的身體紀錄</span><span id="body-date"></span></div>
+  <div class="card">
+    <div class="grid2">
+      <input class="field" id="b-weight" type="number" inputmode="decimal" step="0.1" placeholder="體重 kg">
+      <input class="field" id="b-waist" type="number" inputmode="decimal" step="0.5" placeholder="腰圍 cm（每週一次）">
+      <input class="field" id="b-fat" type="number" inputmode="decimal" step="0.1" placeholder="體脂 %（有體脂計才填）">
+      <input class="field" id="b-train" type="number" inputmode="numeric" step="5" placeholder="今天重訓幾分鐘">
+    </div>
+    <button class="btn btn-orange" id="b-save" style="margin-top:10px">儲存</button>
+    <div class="hint">建議每天早上起床、上完廁所後量體重。看的是 7 天平均，單日起伏不用在意。</div>
+  </div>
+  <div class="label"><span>體重趨勢（近 30 天）</span><span>點＝每天・線＝7 天平均</span></div>
+  <div class="card"><div id="w-chart"></div><div class="stats" id="w-stats" style="margin-top:8px"></div></div>
+  <div class="label"><span>掉肌肉風險</span></div>
+  <div class="card" id="risk"></div>
+  <div class="label"><span>本週熱量預算</span><span>週一到週日</span></div>
+  <div class="card" id="week"></div>
+  <div class="label"><span>實際消耗推算</span></div>
+  <div class="card" id="adaptive"></div>
+</section>
+
+<!-- 設定 -->
+<section class="page" id="page-set">
+  <div class="page-top"></div>
+  <div class="label"><span>個人資料</span></div>
+  <div class="card">
+    <div class="set-row"><span>身高 (cm)</span><input id="p-height" type="number" inputmode="decimal"></div>
+    <div class="set-row"><span>出生年</span><input id="p-birth" type="number" inputmode="numeric"></div>
+    <div class="set-row"><span>性別</span><select id="p-sex"><option value="M">男</option><option value="F">女</option></select></div>
+    <div class="set-row"><span>體重 (kg)<small>有身體紀錄時用最新一筆</small></span><input id="p-weight" type="number" inputmode="decimal" step="0.1"></div>
+    <div class="set-row"><span>活動量</span><select id="p-act">
+      <option value="1.2">久坐，幾乎不運動</option>
+      <option value="1.25">久坐，每週運動 1 次</option>
+      <option value="1.375">每週運動 2～3 次</option>
+      <option value="1.55">每週運動 4～5 次</option>
+      <option value="1.725">每天運動或勞力工作</option>
+    </select></div>
+    <div class="set-row"><span>目標</span><select id="p-goal">
+      <option value="cut">減脂（-20%）</option>
+      <option value="recomp">減脂＋增肌（-12%）</option>
+      <option value="maintain">維持</option>
+      <option value="bulk">增肌（+8%）</option>
+    </select></div>
+    <button class="btn btn-orange" id="p-save" style="margin-top:10px">儲存並重新計算</button>
+  </div>
+  <div class="label"><span>每日目標</span><span>可手動修改</span></div>
+  <div class="card">
+    <div class="hint" id="calc-info" style="margin:0 0 6px"></div>
+    <div class="set-row"><span>熱量 (大卡)</span><input id="t-kcal" type="number" inputmode="numeric"></div>
+    <div class="set-row"><span>蛋白質 (g)</span><input id="t-protein" type="number" inputmode="numeric"></div>
+    <div class="set-row"><span>脂肪 (g)</span><input id="t-fat" type="number" inputmode="numeric"></div>
+    <div class="set-row"><span>碳水 (g)</span><input id="t-carbs" type="number" inputmode="numeric"></div>
+    <div class="set-row"><span>纖維 (g，至少)</span><input id="t-fiber" type="number" inputmode="numeric"></div>
+    <div class="set-row"><span>糖 (g，最多)</span><input id="t-sugar" type="number" inputmode="numeric"></div>
+    <div class="set-row"><span>鈉 (mg，最多)</span><input id="t-sodium" type="number" inputmode="numeric"></div>
+    <div class="grid2" style="margin-top:10px">
+      <button class="btn btn-gray" id="t-auto">改回自動計算</button>
+      <button class="btn btn-orange" id="t-save">儲存目標</button>
+    </div>
+  </div>
+
+  <div class="label"><span>Claude 專案指示</span></div>
+  <div class="card stack">
+    <div class="hint" style="margin:0">在 Claude App 建一個專案（例如「熱量記錄」），把下面的指示貼進專案的「自訂指示」。之後在這個專案裡傳食物照片，它就只會回傳 JSON。</div>
+    <button class="btn btn-orange" id="copy-instr">複製專案指示</button>
+    <textarea class="field" id="instr" readonly style="min-height:160px"></textarea>
+  </div>
+
+  <div class="label"><span>Google 試算表同步</span></div>
+  <div class="card stack">
+    <input class="field" id="sync-url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="err" id="sync-err"></div>
+    <button class="btn btn-orange" id="sync-save">儲存並同步</button>
+    <button class="btn btn-gray" id="sync-now">立即同步</button>
+    <div class="hint" id="sync-status"></div>
+    <div class="hint">和蛋白質工具用同一個網址。</div>
+  </div>
+
+  <div class="label"><span>備份</span></div>
+  <div class="card stack">
+    <button class="btn btn-gray" id="bk-export">匯出備份檔 (JSON)</button>
+  </div>
+  <div class="hint" style="padding:12px 4px 20px">熱量與營養素的計算依一般營養原則與估計值，僅供參考，不能取代醫師或營養師的建議。</div>
+</section>
+
+<nav class="tabbar">
+  <button class="tab active" data-page="page-log"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>記錄</button>
+  <button class="tab" data-page="page-today"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 3a9 9 0 0 1 9 9h-9z"/></svg>今日</button>
+  <button class="tab" data-page="page-trend"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>趨勢</button>
+  <button class="tab" data-page="page-set"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>設定</button>
+</nav>
+<div class="toast" id="toast" role="status" aria-live="polite"><div class="toast-msg" id="toast-msg"></div><button class="toast-undo" id="toast-undo" hidden>復原</button></div>
+
+<script>
+const STORE_KEY = 'kcalTracker.v1';
+const SLOTS = ['早上', '中午', '下午', '晚上'];
+const SLOT_END = { 早上: 11, 中午: 14, 下午: 18, 晚上: 24 };
+const WEEKDAYS = '日一二三四五六';
+const NUTS = [
+  { k: 'kcal', name: '熱量', unit: '大卡', color: 'var(--orange)' },
+  { k: 'protein', name: '蛋白質', unit: 'g', color: 'var(--green)' },
+  { k: 'carbs', name: '碳水', unit: 'g', color: 'var(--blue)' },
+  { k: 'fat', name: '脂肪', unit: 'g', color: 'var(--purple)' },
+  { k: 'fiber', name: '纖維', unit: 'g', color: '#2bb5a0', min: true },
+  { k: 'sugar', name: '糖', unit: 'g', color: '#e0559b', max: true },
+  { k: 'sodium', name: '鈉', unit: 'mg', color: '#8a8a8e', max: true },
+];
+// 蛋白質工具預設按鈕的熱量（蛋白質工具的紀錄沒有熱量欄位時用來估計）
+const PRESET_KCAL = { whey: 120, egg: 75, soy: 140, chicken: 165, fish: 120, milk: 150, yogurt: 120, tofu: 130 };
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayKey = () => dayKey(new Date());
+const addDays = (key, n) => { const d = new Date(key + 'T12:00:00'); d.setDate(d.getDate() + n); return dayKey(d); };
+const nowHM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+const fmt = (n, d = 0) => (n == null || !isFinite(n) ? '—' : (Math.round(n * 10 ** d) / 10 ** d).toLocaleString('zh-TW'));
+const num = v => (v === '' || v == null || !isFinite(Number(v)) ? null : Number(v));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const autoSlot = () => { const h = new Date().getHours(); return h < 11 ? '早上' : h < 14 ? '中午' : h < 18 ? '下午' : '晚上'; };
+
+function defaultState() {
+  return {
+    profile: { height: 176, birthYear: 1982, sex: 'M', weight: 99, activity: 1.25, goal: 'recomp' },
+    targets: null,
+    records: {},
+    body: {},
+    pending: [],
+    kconfigUpdatedAt: 0,
+    sync: { url: '', lastSync: '', lastError: '' },
+  };
+}
+let memoryStore = null;
+function readStore() { try { return localStorage.getItem(STORE_KEY); } catch (e) { return memoryStore; } }
+function writeStore(v) { try { localStorage.setItem(STORE_KEY, v); } catch (e) { memoryStore = v; } }
+function save() { writeStore(JSON.stringify(state)); }
+let state = defaultState();
+try {
+  const raw = readStore();
+  if (raw) {
+    const s = JSON.parse(raw);
+    state = Object.assign(defaultState(), s);
+    state.profile = Object.assign(defaultState().profile, s.profile || {});
+    state.sync = Object.assign(defaultState().sync, s.sync || {});
+  }
+} catch (e) {}
+
+/* ---------- 食物庫（和蛋白質工具共用 kb-seed.json） ---------- */
+let kbFoods = [];
+fetch('../kb-seed.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).then(d => {
+  if (d && Array.isArray(d['食物庫'])) { kbFoods = d['食物庫'].filter(f => !/^(n|no|否|false|0)$/i.test(String(f['啟用'] || ''))); renderAll(); }
+}).catch(() => {});
+function kbById(id) { return kbFoods.find(f => f.id === id); }
+
+/* ---------- 計算 ---------- */
+function latestBody(field, beforeKey) {
+  const keys = Object.keys(state.body).sort().reverse();
+  for (const k of keys) { if (beforeKey && k > beforeKey) continue; const v = state.body[k][field]; if (v != null && v !== '') return { date: k, value: Number(v) }; }
+  return null;
+}
+const currentWeight = () => (latestBody('weight') || { value: state.profile.weight }).value;
+
+function calcTargets() {
+  const p = state.profile, w = currentWeight();
+  const age = new Date().getFullYear() - p.birthYear;
+  const bmr = 10 * w + 6.25 * p.height - 5 * age + (p.sex === 'M' ? 5 : -161);
+  const tdee = bmr * p.activity;
+  const adj = { cut: -0.2, recomp: -0.12, maintain: 0, bulk: 0.08 }[p.goal] || 0;
+  const kcal = Math.round(tdee * (1 + adj) / 50) * 50;
+  const protein = Math.round(w * (p.goal === 'maintain' ? 1.6 : 2.0));
+  const fat = Math.round(w * 0.8);
+  const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
+  return { bmr, tdee, age, kcal, protein, fat, carbs, fiber: 30, sugar: Math.round(kcal * 0.1 / 4), sodium: 2300 };
+}
+function targets() { return Object.assign(calcTargets(), state.targets || {}); }
+
+function recKcal(r) {
+  if (r.kcal != null && r.kcal !== '') return { v: Number(r.kcal), est: false };
+  if (PRESET_KCAL[r.foodId] != null) return { v: PRESET_KCAL[r.foodId], est: true };
+  const m = /^kb(f\d+)$/.exec(r.foodId || '');
+  const f = m && kbById(m[1]);
+  if (f && f['熱量kcal'] !== '') return { v: Number(f['熱量kcal']) || 0, est: true };
+  const byName = kbFoods.find(x => x['名稱'] === r.name);
+  if (byName && byName['熱量kcal'] !== '') return { v: Number(byName['熱量kcal']) || 0, est: true };
+  return { v: 0, est: true, unknown: true };
+}
+const dayRecs = key => state.records[key] || [];
+function dayTotals(key) {
+  const t = { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, sugar: 0, sodium: 0, est: 0, unknown: 0, n: 0 };
+  for (const r of dayRecs(key)) {
+    const k = recKcal(r);
+    t.kcal += k.v; if (k.est) t.est++; if (k.unknown) t.unknown++;
+    t.protein += Number(r.g) || 0;
+    for (const f of ['carbs', 'fat', 'fiber', 'sugar', 'sodium']) t[f] += Number(r[f]) || 0;
+    t.n++;
+  }
+  return t;
+}
+const logged = key => dayRecs(key).length > 0;
+
+function weekInfo() {
+  const t = targets().kcal;
+  const today = todayKey();
+  const dow = (new Date(today + 'T12:00:00').getDay() + 6) % 7;
+  const monday = addDays(today, -dow);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  let before = 0;
+  days.slice(0, dow).forEach(k => { before += logged(k) ? dayTotals(k).kcal : t; });
+  const daysLeft = 7 - dow;
+  const clamp = v => Math.min(t * 1.1, Math.max(t * 0.9, v));
+  const allowance = Math.round(clamp((t * 7 - before) / daysLeft));
+  const todayK = dayTotals(today).kcal;
+  const tomorrow = daysLeft > 1 ? Math.round(clamp((t * 7 - before - Math.max(todayK, allowance)) / (daysLeft - 1))) : t;
+  return { t, days, dow, before, allowance, todayK, todayLeft: allowance - todayK, weekLeft: Math.round(t * 7 - before - todayK), tomorrow, nextIsNewWeek: daysLeft === 1 };
+}
+
+/* ---------- 提示 ---------- */
+let toastTimer, undoFn = null;
+function toast(msg, undo) {
+  $('toast-msg').textContent = msg;
+  undoFn = undo || null;
+  $('toast-undo').hidden = !undo;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').classList.remove('show'); undoFn = null; }, undo ? 4000 : 2600);
+}
+$('toast-undo').onclick = () => { if (undoFn) undoFn(); undoFn = null; $('toast').classList.remove('show'); renderAll(); };
+
+/* ---------- 資料操作 ---------- */
+function queue(op) {
+  op.opId = uid();
+  if (op.type === 'kconfig') state.pending = state.pending.filter(o => o.type !== 'kconfig');
+  state.pending.push(op);
+  save();
+  scheduleSync();
+}
+function configChanged() {
+  state.kconfigUpdatedAt = Date.now();
+  queue({ type: 'kconfig', config: { profile: state.profile, targets: state.targets, updatedAt: state.kconfigUpdatedAt } });
+}
+function addRec(rec) {
+  (state.records[rec.date] = state.records[rec.date] || []).push(rec);
+  queue({ type: 'add', rec });
+  return rec;
+}
+function removeRec(key, id) {
+  const list = dayRecs(key);
+  const i = list.findIndex(r => r.id === id);
+  if (i < 0) return null;
+  const [rec] = list.splice(i, 1);
+  if (!list.length) delete state.records[key];
+  queue({ type: 'del', id });
+  return rec;
+}
+function setBody(key, row) {
+  const clean = { date: key, weight: num(row.weight), waist: num(row.waist), bodyfat: num(row.bodyfat), train: num(row.train), note: row.note || '' };
+  const empty = clean.weight == null && clean.waist == null && clean.bodyfat == null && clean.train == null;
+  if (empty) delete state.body[key]; else state.body[key] = clean;
+  queue({ type: 'body', row: empty ? { date: key, deleted: true } : clean });
+}
+
+/* ---------- 摘要 ---------- */
+function renderSummary() {
+  const tg = targets(), w = weekInfo(), t = dayTotals(todayKey());
+  const left = w.todayLeft;
+  const pct = (v, max) => Math.max(0, Math.min(100, (v / max) * 100));
+  $('summary').innerHTML = `
+    <div class="sum-top">
+      <div><div class="sum-sub" style="margin:0 0 4px">${left >= 0 ? '今天還可以吃' : '今天已超過'}</div>
+        <div class="sum-big" style="color:${left >= 0 ? 'var(--text)' : 'var(--red)'}">${fmt(Math.abs(left))}<small> 大卡</small></div></div>
+      <div class="sum-right">已吃 ${fmt(t.kcal)}${t.est ? '*' : ''}／今日額度 ${fmt(w.allowance)}<br>本週預算剩 ${fmt(w.weekLeft)}</div>
+    </div>
+    <div class="macros">
+      ${[['蛋白質', t.protein, tg.protein, 'var(--green)'], ['碳水', t.carbs, tg.carbs, 'var(--blue)'], ['脂肪', t.fat, tg.fat, 'var(--purple)'], ['纖維', t.fiber, tg.fiber, '#2bb5a0']]
+        .map(([n, v, m, c]) => `<div class="macro">${n}<b>${fmt(v)}/${fmt(m)}g</b><div class="bar"><i style="width:${pct(v, m)}%;background:${c}"></i></div></div>`).join('')}
+    </div>
+    ${t.est ? `<div class="sum-sub">* 含 ${t.est} 筆用食物庫估計熱量的紀錄（來自蛋白質工具或手動加入）</div>` : ''}`;
+}
+
+/* ---------- 貼上 JSON ---------- */
+const ALIASES = {
+  name: ['name', '名稱', '食物'], portion: ['portion', '份量', 'serving'], grams: ['grams', 'g', '重量'],
+  kcal: ['kcal', 'calories', 'energy', '熱量'], protein: ['protein', '蛋白質'], carbs: ['carbs', 'carbohydrate', 'carbohydrates', '碳水'],
+  fat: ['fat', '脂肪'], fiber: ['fiber', 'fibre', '纖維'], sugar: ['sugar', 'sugars', '糖'], sodium: ['sodium', '鈉'],
+  cooking: ['cooking', '烹調'], confidence: ['confidence', '信心'],
+};
+function pick(o, k) { for (const a of ALIASES[k]) if (o[a] !== undefined) return o[a]; return undefined; }
+function parseMealJson(text) {
+  const t = String(text || '').replace(/```(json)?/gi, '').trim();
+  if (!t) throw new Error('還沒有貼上內容');
+  const s1 = t.indexOf('{'), s2 = t.indexOf('[');
+  const start = s1 < 0 ? s2 : s2 < 0 ? s1 : Math.min(s1, s2);
+  if (start < 0) throw new Error('找不到 JSON。請確認複製的是 Claude 回傳的程式碼區塊。');
+  const close = t[start] === '{' ? '}' : ']';
+  const end = t.lastIndexOf(close);
+  let obj;
+  try { obj = JSON.parse(t.slice(start, end + 1)); } catch (e) { throw new Error('JSON 格式有誤，可能沒有複製完整。請用程式碼區塊右上角的「複製」按鈕再試一次。'); }
+  const rawItems = Array.isArray(obj) ? obj : obj.items;
+  if (!Array.isArray(rawItems)) throw new Error('JSON 裡沒有 items（食物清單）。');
+  const items = rawItems.map(o => ({
+    name: String(pick(o, 'name') || '').trim().slice(0, 30),
+    portion: String(pick(o, 'portion') || '1 份').trim().slice(0, 30),
+    grams: num(pick(o, 'grams')),
+    kcal: num(pick(o, 'kcal')), protein: num(pick(o, 'protein')), carbs: num(pick(o, 'carbs')), fat: num(pick(o, 'fat')),
+    fiber: num(pick(o, 'fiber')), sugar: num(pick(o, 'sugar')), sodium: num(pick(o, 'sodium')),
+    cooking: String(pick(o, 'cooking') || '').slice(0, 10), confidence: String(pick(o, 'confidence') || '').slice(0, 4),
+    mult: 1,
+  })).filter(i => i.name);
+  if (!items.length) throw new Error(obj.advice ? `沒有辨識到食物：${obj.advice}` : '沒有辨識到食物。');
+  const bad = items.filter(i => i.kcal == null);
+  if (bad.length) throw new Error(`「${bad.map(i => i.name).join('、')}」沒有熱量數值，請 Claude 補上後再貼一次。`);
+  const health = obj.health && typeof obj.health === 'object' ? obj.health : {};
+  return {
+    meal: String(obj.meal || ''),
+    items,
+    score: /^[A-E]$/.test(String(health.score || '').trim()) ? String(health.score).trim() : '',
+    vegetables: String(health.vegetables || ''),
+    notes: Array.isArray(health.notes) ? health.notes.map(String).slice(0, 5) : [],
+    advice: String(obj.advice || ''),
+  };
+}
+const MEAL_SLOT = { 早餐: '早上', 早午餐: '中午', 午餐: '中午', 下午茶: '下午', 點心: '下午', 晚餐: '晚上', 宵夜: '晚上' };
+
+let draft = null;
+function showDraft(d) {
+  draft = d;
+  draft.slot = MEAL_SLOT[d.meal] || autoSlot();
+  draft.date = todayKey();
+  $('preview-wrap').hidden = false;
+  renderDraft();
+  $('preview-wrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function scaled(i, k) { return i[k] == null ? null : i[k] * i.mult; }
+function renderDraft() {
+  if (!draft) { $('preview-wrap').hidden = true; return; }
+  $('prev-meal').textContent = draft.meal || '';
+  $('prev-slots').innerHTML = SLOTS.map(s => `<button class="chip ${s === draft.slot ? 'active' : ''}" data-dslot="${s}">${s}</button>`).join('');
+  const mults = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+  $('prev-items').innerHTML = draft.items.map((i, idx) => `
+    <div class="prev-item">
+      <div class="prev-main">${esc(i.name)}<small>${esc(i.portion)}${i.grams ? `・約 ${fmt(i.grams * i.mult)}g` : ''}・${fmt(scaled(i, 'kcal'))} 大卡・蛋白質 ${fmt(scaled(i, 'protein'))}g${i.confidence ? `・<span class="conf-${esc(i.confidence)}">信心${esc(i.confidence)}</span>` : ''}</small></div>
+      <select data-mult="${idx}" aria-label="份量倍數">${mults.map(m => `<option value="${m}" ${m === i.mult ? 'selected' : ''}>×${m}</option>`).join('')}</select>
+      <button class="x" data-ddel="${idx}" aria-label="移除">×</button>
+    </div>`).join('') || '<div class="empty">沒有食物</div>';
+  const sum = k => draft.items.reduce((s, i) => s + (scaled(i, k) || 0), 0);
+  $('prev-totals').innerHTML = [['熱量', sum('kcal'), '大卡'], ['蛋白質', sum('protein'), 'g'], ['碳水', sum('carbs'), 'g'], ['脂肪', sum('fat'), 'g']]
+    .map(([n, v, u]) => `<div>${n}<b>${fmt(v)}</b>${u}</div>`).join('');
+  const h = [];
+  if (draft.score) h.push(`<span class="score ${draft.score}">${draft.score}</span>`);
+  if (draft.vegetables) h.push(`蔬菜：${esc(draft.vegetables)}`);
+  if (draft.notes.length) h.push(esc(draft.notes.join('、')));
+  $('prev-health').innerHTML = (h.length ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${h.join('<span>・</span>')}</div>` : '') + (draft.advice ? `<div style="margin-top:6px">建議：${esc(draft.advice)}</div>` : '');
+}
+$('preview-wrap').addEventListener('click', e => {
+  const s = e.target.closest('[data-dslot]');
+  if (s) { draft.slot = s.dataset.dslot; renderDraft(); return; }
+  const d = e.target.closest('[data-ddel]');
+  if (d) { draft.items.splice(Number(d.dataset.ddel), 1); renderDraft(); }
+});
+$('preview-wrap').addEventListener('change', e => {
+  const m = e.target.closest('[data-mult]');
+  if (m) { draft.items[Number(m.dataset.mult)].mult = Number(m.value); renderDraft(); }
+});
+$('prev-cancel').onclick = () => { draft = null; renderDraft(); };
+$('prev-ok').onclick = () => {
+  if (!draft || !draft.items.length) { toast('沒有可以記錄的食物'); return; }
+  const mealId = 'm' + uid();
+  const note = [draft.vegetables ? '蔬菜' + draft.vegetables : '', ...draft.notes].filter(Boolean).join('、') + (draft.advice ? `｜${draft.advice}` : '');
+  const time = nowHM();
+  const recs = draft.items.map(i => addRec({
+    id: uid(), date: draft.date, time, slot: draft.slot, foodId: 'kc-' + i.name,
+    name: i.name, unit: i.portion + (i.mult !== 1 ? ` ×${i.mult}` : ''),
+    g: Math.round((scaled(i, 'protein') || 0) * 10) / 10,
+    kcal: round1(scaled(i, 'kcal')), carbs: round1(scaled(i, 'carbs')), fat: round1(scaled(i, 'fat')),
+    fiber: round1(scaled(i, 'fiber')), sugar: round1(scaled(i, 'sugar')), sodium: round1(scaled(i, 'sodium')),
+    cooking: i.cooking, confidence: i.confidence, source: 'photo', mealId, mealScore: draft.score, mealNote: note.slice(0, 200),
+  }));
+  learnFoods(draft.items);
+  const kcal = draft.items.reduce((s, i) => s + (scaled(i, 'kcal') || 0), 0);
+  const p = draft.items.reduce((s, i) => s + (scaled(i, 'protein') || 0), 0);
+  draft = null;
+  $('json-in').value = '';
+  renderAll();
+  const w = weekInfo();
+  toast(`已記錄 ${recs.length} 樣，${fmt(kcal)} 大卡、蛋白質 ${fmt(p)}g\n今天${w.todayLeft >= 0 ? '還可以吃 ' + fmt(w.todayLeft) : '已超過 ' + fmt(-w.todayLeft)} 大卡`, () => recs.forEach(r => removeRec(r.date, r.id)));
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+const round1 = v => (v == null ? null : Math.round(v * 10) / 10);
+
+function learnFoods(items) {
+  if (!state.sync.url) return;
+  const rows = items.map(i => ({ 名稱: i.name, 分類: '照片辨識', 份量: i.portion, 蛋白質g: i.protein, 熱量kcal: i.kcal, 備註: 'Claude 照片估計' }))
+    .filter(r => r['蛋白質g'] != null);
+  if (!rows.length) return;
+  fetch(state.sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'kbAppend', sheet: '食物庫', rows }) }).catch(() => {});
+}
+
+$('parse-btn').onclick = () => {
+  $('json-err').textContent = '';
+  try { showDraft(parseMealJson($('json-in').value)); } catch (e) { $('json-err').textContent = e.message; }
+};
+$('paste-btn').onclick = async () => {
+  try {
+    const t = await navigator.clipboard.readText();
+    $('json-in').value = t;
+    $('parse-btn').click();
+  } catch (e) {
+    $('json-err').textContent = '無法讀取剪貼簿，請長按上面的輸入框選「貼上」。';
+  }
+};
+$('json-in').addEventListener('paste', () => setTimeout(() => $('parse-btn').click(), 50));
+
+function statusText() {
+  const tg = targets(), w = weekInfo(), t = dayTotals(todayKey()), d = new Date();
+  return `今日狀況（${d.getMonth() + 1}/${d.getDate()} ${nowHM()}，${autoSlot()}）：
+每日目標 ${fmt(tg.kcal)} 大卡，今天已攝取 ${fmt(t.kcal)} 大卡，今天還可以吃約 ${fmt(Math.max(0, w.todayLeft))} 大卡。
+蛋白質 ${fmt(t.protein)}/${tg.protein}g，碳水 ${fmt(t.carbs)}/${tg.carbs}g，脂肪 ${fmt(t.fat)}/${tg.fat}g，纖維 ${fmt(t.fiber)}/${tg.fiber}g。
+本週熱量預算還剩 ${fmt(w.weekLeft)} 大卡。目標：減脂同時增肌，體重 ${fmt(currentWeight(), 1)}kg。`;
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e2) {}
+    ta.remove(); return ok;
+  }
+}
+$('copy-status').onclick = async () => { toast((await copyText(statusText())) ? '已複製今日狀況，貼到 Claude 和照片一起送出' : '複製失敗，請到設定頁手動複製'); };
+
+/* ---------- 今天的餐、再吃一次、手動加入 ---------- */
+function mealsOf(key) {
+  const groups = new Map();
+  for (const r of dayRecs(key)) {
+    const id = r.mealId || ('p-' + r.slot);
+    if (!groups.has(id)) groups.set(id, { id, slot: r.slot, time: r.time, items: [], score: r.mealScore || '', note: r.mealNote || '', fromProtein: !r.mealId });
+    groups.get(id).items.push(r);
+  }
+  return [...groups.values()].sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot) || String(a.time).localeCompare(String(b.time)));
+}
+function renderMeals() {
+  const meals = mealsOf(todayKey());
+  $('meal-count').textContent = meals.length ? `${meals.length} 餐` : '';
+  $('today-meals').innerHTML = meals.length ? meals.map(m => {
+    const kcal = m.items.reduce((s, r) => s + recKcal(r).v, 0);
+    const p = m.items.reduce((s, r) => s + (Number(r.g) || 0), 0);
+    const est = m.items.some(r => recKcal(r).est);
+    return `<div class="meal">
+      <div class="meal-head">
+        ${m.score ? `<span class="score ${esc(m.score)}">${esc(m.score)}</span>` : ''}
+        <div class="meal-title">${esc(m.slot)}<small>${m.fromProtein ? '蛋白質工具' : esc(m.time)}</small></div>
+        <div class="meal-kcal">${fmt(kcal)}${est ? '*' : ''} 大卡</div>
+        <button class="x" data-delmeal="${esc(m.id)}" aria-label="刪除這一餐">×</button>
+      </div>
+      <div class="meal-items">${m.items.map(r => `${esc(r.name)} ${esc(r.unit)}`).join('、')}・蛋白質 ${fmt(p)}g</div>
+      ${m.note ? `<div class="meal-note">${esc(m.note)}</div>` : ''}
+    </div>`;
+  }).join('') : '<div class="empty">今天還沒有記錄</div>';
+}
+$('today-meals').addEventListener('click', e => {
+  const b = e.target.closest('[data-delmeal]');
+  if (!b) return;
+  const m = mealsOf(todayKey()).find(x => x.id === b.dataset.delmeal);
+  if (!m || !confirm(`刪除這一餐（${m.items.length} 樣）？${m.fromProtein ? '\n這些是蛋白質工具的紀錄，蛋白質工具裡也會一起刪除。' : ''}`)) return;
+  const removed = m.items.map(r => removeRec(r.date, r.id)).filter(Boolean);
+  renderAll();
+  toast(`已刪除 ${removed.length} 樣`, () => removed.forEach(r => addRec(r)));
+});
+
+function repeatCandidates() {
+  const seen = new Map();
+  const keys = Object.keys(state.records).sort().reverse().filter(k => k >= addDays(todayKey(), -30));
+  for (const k of keys) {
+    const groups = new Map();
+    for (const r of dayRecs(k)) { if (!r.mealId) continue; if (!groups.has(r.mealId)) groups.set(r.mealId, []); groups.get(r.mealId).push(r); }
+    for (const items of groups.values()) {
+      const sig = items.map(r => r.name + '|' + r.unit).sort().join(',');
+      if (!seen.has(sig)) seen.set(sig, { items, date: k, count: 0 });
+      seen.get(sig).count++;
+    }
+  }
+  return [...seen.values()].sort((a, b) => b.count - a.count || b.date.localeCompare(a.date)).slice(0, 6);
+}
+let lastRepeat = [];
+function renderRepeat() {
+  lastRepeat = repeatCandidates();
+  $('repeat-list').innerHTML = lastRepeat.length ? lastRepeat.map((c, i) => {
+    const kcal = c.items.reduce((s, r) => s + recKcal(r).v, 0);
+    const p = c.items.reduce((s, r) => s + (Number(r.g) || 0), 0);
+    return `<div class="row"><div class="row-main">${esc(c.items.map(r => r.name).join('、'))}<small>${c.count > 1 ? `吃過 ${c.count} 次・` : ''}${fmt(kcal)} 大卡・蛋白質 ${fmt(p)}g</small></div><button class="mini" data-repeat="${i}">記錄</button></div>`;
+  }).join('') : '<div class="empty">用照片記錄過的餐會出現在這裡</div>';
+}
+$('repeat-list').addEventListener('click', e => {
+  const b = e.target.closest('[data-repeat]');
+  if (!b) return;
+  const c = lastRepeat[Number(b.dataset.repeat)];
+  if (!c) return;
+  const mealId = 'm' + uid(), time = nowHM(), slot = autoSlot();
+  const recs = c.items.map(r => addRec(Object.assign({}, r, { id: uid(), date: todayKey(), time, slot, mealId, source: 'repeat' })));
+  renderAll();
+  toast(`已記錄「${c.items.map(r => r.name).join('、')}」（${slot}）`, () => recs.forEach(r => removeRec(r.date, r.id)));
+});
+
+function renderFoodResults() {
+  const q = $('food-q').value.trim().toLowerCase();
+  if (!q) { $('food-results').innerHTML = ''; return; }
+  const terms = q.split(/\s+/);
+  const list = kbFoods.filter(f => terms.every(t => [f['名稱'], f['分類'], f['備註']].join(' ').toLowerCase().includes(t))).slice(0, 8);
+  $('food-results').innerHTML = list.length ? list.map(f => `
+    <div class="row"><div class="row-main">${esc(f['名稱'])}<small>${esc(f['份量'])}${f['備註'] ? '・' + esc(f['備註']) : ''}</small></div>
+    <div class="row-val"><b>${fmt(Number(f['熱量kcal']))}</b> 大卡<br>蛋白質 ${fmt(Number(f['蛋白質g']))}g</div>
+    <button class="mini" data-addfood="${esc(f.id)}">記錄</button></div>`).join('') : `<div class="empty">${kbFoods.length ? '找不到符合的食物' : '食物庫載入中…'}</div>`;
+}
+$('food-q').addEventListener('input', renderFoodResults);
+$('food-q').addEventListener('focus', () => document.body.classList.add('typing'));
+$('food-q').addEventListener('blur', () => setTimeout(() => document.body.classList.remove('typing'), 300));
+$('food-results').addEventListener('click', e => {
+  const b = e.target.closest('[data-addfood]');
+  if (!b) return;
+  const f = kbById(b.dataset.addfood);
+  if (!f) return;
+  const rec = addRec({ id: uid(), date: todayKey(), time: nowHM(), slot: autoSlot(), foodId: 'kb' + f.id, name: f['名稱'], unit: f['份量'], g: Number(f['蛋白質g']) || 0, kcal: num(f['熱量kcal']), source: 'manual', mealId: 'm' + uid() });
+  renderAll();
+  toast(`已記錄 ${f['名稱']}（${fmt(rec.kcal)} 大卡）`, () => removeRec(rec.date, rec.id));
+});
+
+/* ---------- 今日頁 ---------- */
+const SCORE_VAL = { A: 4, B: 3, C: 2, D: 1, E: 0 };
+function renderToday() {
+  const tg = targets(), w = weekInfo(), key = todayKey(), t = dayTotals(key), d = new Date();
+  $('today-title').textContent = `${d.getMonth() + 1} 月 ${d.getDate()} 日（${WEEKDAYS[d.getDay()]}）`;
+  const scores = mealsOf(key).map(m => SCORE_VAL[m.score]).filter(v => v != null);
+  const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+  $('today-score').innerHTML = avg == null ? '' : `今日飲食品質 <span class="score ${'EDCBA'[Math.round(avg)]}" style="vertical-align:middle">${'EDCBA'[Math.round(avg)]}</span>`;
+
+  const R = 88, C = 2 * Math.PI * R, pct = Math.min(1, t.kcal / Math.max(1, w.allowance));
+  const color = t.kcal > w.allowance ? '#ff453a' : '#ff9f0a';
+  $('ring').innerHTML = `<svg viewBox="0 0 220 220" width="200" height="200" role="img" aria-label="今日 ${fmt(t.kcal)} 大卡">
+    <circle cx="110" cy="110" r="${R}" fill="none" stroke="var(--card2)" stroke-width="16"/>
+    <circle cx="110" cy="110" r="${R}" fill="none" stroke="${color}" stroke-width="16" stroke-linecap="round" stroke-dasharray="${(C * pct).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 110 110)"/>
+    <text x="110" y="110" text-anchor="middle" class="ring-center">${fmt(t.kcal)}</text>
+    <text x="110" y="136" text-anchor="middle" class="ring-sub">／${fmt(w.allowance)} 大卡</text></svg>`;
+  $('today-stats').innerHTML = `
+    <div class="stat"><span>${w.todayLeft >= 0 ? '還可以吃' : '已超過'}</span><b style="color:${w.todayLeft >= 0 ? 'inherit' : 'var(--red)'}">${fmt(Math.abs(w.todayLeft))}</b><small>大卡</small></div>
+    <div class="stat"><span>蛋白質還差</span><b>${fmt(Math.max(0, tg.protein - t.protein))}</b><small>g</small></div>`;
+
+  $('nutrients').innerHTML = NUTS.map(n => {
+    const v = n.k === 'protein' ? t.protein : t[n.k], m = n.k === 'kcal' ? w.allowance : tg[n.k];
+    const over = n.max && v > m, under = n.min && v < m;
+    const p = Math.max(0, Math.min(100, (v / Math.max(1, m)) * 100));
+    const tag = n.max ? '最多' : n.min ? '至少' : '';
+    return `<div style="padding:6px 0"><div style="display:flex;justify-content:space-between;font-size:14px"><span>${n.name}</span><span style="color:${over ? 'var(--red)' : 'var(--text2)'}"><b style="color:${over ? 'var(--red)' : 'var(--text)'}">${fmt(v)}</b>／${tag}${fmt(m)} ${n.unit}</span></div>
+      <div class="bar"><i style="width:${p}%;background:${over ? 'var(--red)' : n.color}"></i></div></div>`;
+  }).join('') + (t.est ? `<div class="hint">來自蛋白質工具或食物庫的紀錄只有熱量與蛋白質，碳水、脂肪等可能低估。</div>` : '');
+
+  const L = adviceLines(tg, w, t);
+  $('advice').innerHTML = L.map(l => `<div class="ai-line ${l.tone}"><i></i><span>${esc(l.text)}</span></div>`).join('');
+  renderPicks(tg, w, t);
+}
+
+function mealsLeft() {
+  const h = hourNow();
+  const cur = autoSlot();
+  const curEaten = dayRecs(todayKey()).some(r => r.slot === cur);
+  return SLOTS.filter(s => SLOT_END[s] > h && !(s === cur && curEaten)).length;
+}
+function adviceLines(tg, w, t) {
+  const L = [], add = (tone, text) => L.push({ tone, text });
+  const n = mealsLeft();
+  const pGap = tg.protein - t.protein;
+  if (w.todayLeft < 0) {
+    add('warn', `今天已超過額度 ${fmt(-w.todayLeft)} 大卡。不需要用不吃來補償，剩下的餐以蛋白質和蔬菜為主就好。`);
+  } else if (n > 0) {
+    const per = Math.round(w.todayLeft / n);
+    add('info', `接下來 ${n} 餐，每餐約 ${fmt(per)} 大卡${pGap > 0 ? `、蛋白質至少 ${fmt(Math.ceil(pGap / n))}g` : ''}。`);
+  } else if (w.todayLeft > 300) {
+    add('info', `今天還有 ${fmt(w.todayLeft)} 大卡額度。如果餓了，可以吃一份高蛋白低熱量的點心，例如無糖優格或茶葉蛋。`);
+  }
+  if (pGap > 0) add(pGap > 60 ? 'warn' : 'info', `蛋白質還差 ${fmt(pGap)}g。減脂期要保住肌肉，蛋白質是第一優先。`);
+  else add('good', '蛋白質已達標，保住肌肉的關鍵做到了。');
+  if (t.fat > tg.fat) add('warn', `脂肪已經 ${fmt(t.fat)}g，超過目標 ${fmt(tg.fat)}g。下一餐避開油炸、選烤或滷的。`);
+  if (t.n && t.fiber < tg.fiber * 0.5 && hourNow() >= 14) add('warn', `纖維只有 ${fmt(t.fiber)}g，下一餐至少一個拳頭的蔬菜。`);
+  if (t.sodium > tg.sodium) add('warn', `鈉已經 ${fmt(t.sodium)}mg，超過建議上限。今天剩下的餐少喝湯、少醬料，多喝水。`);
+  if (t.sugar > tg.sugar) add('warn', `糖已經 ${fmt(t.sugar)}g，超過建議上限。飲料改無糖。`);
+  if (w.nextIsNewWeek) add('info', `明天開始新的一週，每日目標回到 ${fmt(w.t)} 大卡。`);
+  else add(w.tomorrow < w.t ? 'warn' : 'info', `照今天的進度，明天建議 ${fmt(w.tomorrow)} 大卡${w.tomorrow < w.t ? '（本週預算超出，小幅調降）' : w.tomorrow > w.t ? '（本週還有餘裕）' : ''}。`);
+  const trainedToday = state.body[todayKey()] && state.body[todayKey()].train > 0;
+  if (trainedToday) add('good', '今天有重訓，訓練後那一餐記得吃足蛋白質和一些碳水幫助恢復。');
+  return L;
+}
+
+function renderPicks(tg, w, t) {
+  const n = Math.max(1, mealsLeft());
+  const per = Math.max(0, Math.round(w.todayLeft / n));
+  const pNeed = Math.max(0, Math.ceil((tg.protein - t.protein) / n));
+  $('pick-label').textContent = per > 0 ? `約 ${fmt(per)} 大卡內，蛋白質優先` : '';
+  if (!kbFoods.length) { $('picks').innerHTML = '<div class="empty">食物庫載入中…</div>'; return; }
+  if (per < 80) { $('picks').innerHTML = '<div class="empty">今天的額度差不多用完了</div>'; return; }
+  const cand = kbFoods.map(f => ({ f, k: Number(f['熱量kcal']) || 0, p: Number(f['蛋白質g']) || 0 }))
+    .filter(x => x.k > 0 && x.k <= per * 1.05 && x.p >= Math.min(15, pNeed * 0.5) && !/非完整/.test(x.f['備註'] || ''))
+    .map(x => ({ ...x, s: (x.p / x.k) * 100 + Math.min(x.p, pNeed) / 10 }))
+    .sort((a, b) => b.s - a.s);
+  const seenCat = {}, out = [];
+  for (const x of cand) { const c = x.f['分類']; seenCat[c] = (seenCat[c] || 0) + 1; if (seenCat[c] > 2) continue; out.push(x); if (out.length === 6) break; }
+  $('picks').innerHTML = out.length ? out.map(x => `<div class="row"><div class="row-main">${esc(x.f['名稱'])}<small>${esc(x.f['分類'])}・${esc(x.f['份量'])}</small></div><div class="row-val"><b>${fmt(x.p)}g</b> 蛋白質<br>${fmt(x.k)} 大卡</div><button class="mini" data-addfood2="${esc(x.f.id)}">記錄</button></div>`).join('')
+    : '<div class="empty">找不到合適的食物，可以到記錄頁搜尋</div>';
+}
+$('picks').addEventListener('click', e => {
+  const b = e.target.closest('[data-addfood2]');
+  if (!b) return;
+  const f = kbById(b.dataset.addfood2);
+  if (!f) return;
+  const rec = addRec({ id: uid(), date: todayKey(), time: nowHM(), slot: autoSlot(), foodId: 'kb' + f.id, name: f['名稱'], unit: f['份量'], g: Number(f['蛋白質g']) || 0, kcal: num(f['熱量kcal']), source: 'manual', mealId: 'm' + uid() });
+  renderAll();
+  toast(`已記錄 ${f['名稱']}`, () => removeRec(rec.date, rec.id));
+});
+
+/* ---------- 趨勢頁 ---------- */
+function weightSeries(days) {
+  const out = [];
+  for (let i = days - 1; i >= 0; i--) { const k = addDays(todayKey(), -i); const b = state.body[k]; out.push({ k, w: b && b.weight != null ? Number(b.weight) : null }); }
+  return out;
+}
+function avgWeight(endOffset, span = 7) {
+  const vals = [];
+  for (let i = endOffset; i < endOffset + span; i++) { const b = state.body[addDays(todayKey(), -i)]; if (b && b.weight != null) vals.push(Number(b.weight)); }
+  return vals.length >= 2 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+}
+function renderChart() {
+  const s = weightSeries(30);
+  const pts = s.map((x, i) => ({ i, w: x.w })).filter(x => x.w != null);
+  if (pts.length < 2) { $('w-chart').innerHTML = '<div class="empty">記錄 2 天以上的體重就會出現趨勢圖</div>'; $('w-stats').innerHTML = ''; return; }
+  const ma = s.map((_, i) => { const win = s.slice(Math.max(0, i - 6), i + 1).map(x => x.w).filter(v => v != null); return win.length ? win.reduce((a, b) => a + b, 0) / win.length : null; });
+  const all = pts.map(p => p.w);
+  const lo = Math.floor(Math.min(...all) - 0.5), hi = Math.ceil(Math.max(...all) + 0.5);
+  const W = 340, H = 160, px = i => 26 + (i / 29) * (W - 34), py = v => 10 + (1 - (v - lo) / (hi - lo)) * (H - 30);
+  const line = ma.map((v, i) => (v == null ? null : `${px(i).toFixed(1)},${py(v).toFixed(1)}`)).filter(Boolean).join(' ');
+  $('w-chart').innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="近 30 天體重">
+    ${[lo, (lo + hi) / 2, hi].map(v => `<line x1="26" x2="${W - 8}" y1="${py(v)}" y2="${py(v)}" stroke="var(--border)"/><text x="0" y="${py(v) + 4}" font-size="10" fill="var(--text3)">${fmt(v, 1)}</text>`).join('')}
+    ${pts.map(p => `<circle cx="${px(p.i).toFixed(1)}" cy="${py(p.w).toFixed(1)}" r="2.5" fill="var(--text3)"/>`).join('')}
+    <polyline points="${line}" fill="none" stroke="var(--orange)" stroke-width="2.5" stroke-linejoin="round"/>
+    <text x="26" y="${H - 2}" font-size="10" fill="var(--text3)">30 天前</text><text x="${W - 8}" y="${H - 2}" font-size="10" fill="var(--text3)" text-anchor="end">今天</text></svg>`;
+  const a = avgWeight(0), b = avgWeight(7);
+  const rate = a != null && b != null ? (b - a) / b * 100 : null;
+  $('w-stats').innerHTML = `
+    <div class="stat"><span>7 天平均</span><b>${fmt(a, 1)}</b><small>kg</small></div>
+    <div class="stat"><span>和前一週比</span><b>${a != null && b != null ? (a - b > 0 ? '+' : '') + fmt(a - b, 1) : '—'}</b><small>kg${rate != null ? `（每週 ${fmt(-rate, 1)}%）` : ''}</small></div>`;
+}
+
+function muscleRisk() {
+  const calc = calcTargets(), w = currentWeight();
+  const reasons = [], goods = [];
+  let score = 0, known = 0;
+  const a = avgWeight(0), b = avgWeight(7);
+  if (a != null && b != null) {
+    known++;
+    const rate = (b - a) / b * 100;
+    if (rate > 1) { score += 2; reasons.push(`體重每週下降 ${fmt(rate, 1)}%，太快（建議 0.5～1%）`); }
+    else if (rate > 0.8) { score += 1; reasons.push(`體重每週下降 ${fmt(rate, 1)}%，接近上限`); }
+    else goods.push(`體重下降速度 ${rate > 0 ? '每週 ' + fmt(rate, 1) + '%' : '持平'}，合適`);
+  }
+  const days = Array.from({ length: 7 }, (_, i) => addDays(todayKey(), -(i + 1))).filter(logged);
+  if (days.length >= 3) {
+    known++;
+    const pAvg = days.reduce((s, k) => s + dayTotals(k).protein, 0) / days.length / w;
+    if (pAvg < 1.2) { score += 2; reasons.push(`近 7 天蛋白質平均 ${fmt(pAvg, 1)}g/kg，明顯不足`); }
+    else if (pAvg < 1.6) { score += 1; reasons.push(`近 7 天蛋白質平均 ${fmt(pAvg, 1)}g/kg，略低（建議 1.6 以上）`); }
+    else goods.push(`蛋白質平均 ${fmt(pAvg, 1)}g/kg，足夠`);
+    const kAvg = days.reduce((s, k) => s + dayTotals(k).kcal, 0) / days.length;
+    const deficit = (calc.tdee - kAvg) / calc.tdee;
+    if (deficit > 0.25) { score += 2; reasons.push(`熱量缺口約 ${fmt(deficit * 100)}%，太大（建議 25% 以內）`); }
+    else if (deficit > 0.2) { score += 1; reasons.push(`熱量缺口約 ${fmt(deficit * 100)}%，偏大`); }
+    else goods.push(`熱量缺口約 ${fmt(Math.max(0, deficit * 100))}%，溫和`);
+  }
+  const trainDays = Array.from({ length: 7 }, (_, i) => state.body[addDays(todayKey(), -i)]).filter(x => x && x.train > 0).length;
+  const anyBody = Object.keys(state.body).length > 0;
+  if (anyBody) {
+    known++;
+    if (trainDays === 0) { score += 2; reasons.push('近 7 天沒有重訓紀錄'); }
+    else if (trainDays < 2) { score += 1; reasons.push(`近 7 天重訓 ${trainDays} 次，要增肌建議每週至少 2 次`); }
+    else goods.push(`近 7 天重訓 ${trainDays} 次`);
+  }
+  const bf = Object.keys(state.body).sort().map(k => ({ k, ...state.body[k] })).filter(x => x.bodyfat != null && x.weight != null);
+  if (bf.length >= 2) {
+    const first = bf.find(x => x.k >= addDays(todayKey(), -42)) || bf[0], last = bf[bf.length - 1];
+    if (first !== last && last.k > addDays(first.k, 13)) {
+      known++;
+      const lean = x => x.weight * (1 - x.bodyfat / 100);
+      const d = lean(last) - lean(first);
+      if (d < -1) { score += 2; reasons.push(`去脂體重減少 ${fmt(-d, 1)}kg（${first.k.slice(5)} 到 ${last.k.slice(5)}）`); }
+      else goods.push(`去脂體重 ${d >= 0 ? '增加' : '減少'} ${fmt(Math.abs(d), 1)}kg`);
+    }
+  }
+  const level = known < 2 ? '資料不足' : score >= 4 ? '高' : score >= 2 ? '中' : '低';
+  return { level, reasons, goods, known };
+}
+function renderRisk() {
+  const r = muscleRisk();
+  const tips = {
+    高: '建議：本週每日熱量加回 200～300 大卡、蛋白質提高到 2.2g/kg，重訓至少 2 次。',
+    中: '建議：先把扣分的項目補上，特別是蛋白質與重訓次數。',
+    低: '目前的做法可以繼續維持。',
+    資料不足: '需要至少 2 週的體重、3 天以上的飲食紀錄，以及重訓紀錄，才能判斷。',
+  };
+  $('risk').innerHTML = `<div class="risk"><span class="risk-badge risk-${r.level}">${r.level}</span><div class="hint" style="margin:0">${tips[r.level]}</div></div>
+    ${r.reasons.map(t => `<div class="ai-line warn"><i></i><span>${esc(t)}</span></div>`).join('')}
+    ${r.goods.map(t => `<div class="ai-line good"><i></i><span>${esc(t)}</span></div>`).join('')}`;
+}
+function renderWeek() {
+  const w = weekInfo();
+  const max = Math.max(w.t * 1.3, ...w.days.map(k => dayTotals(k).kcal));
+  const H = 110;
+  $('week').innerHTML = `<div style="display:flex;gap:6px;align-items:flex-end;height:${H + 34}px;position:relative">
+    ${w.days.map((k, i) => {
+      const v = dayTotals(k).kcal, has = logged(k), isToday = k === todayKey();
+      const c = !has ? 'var(--card2)' : v > w.t * 1.1 ? 'var(--red)' : v > w.t ? 'var(--orange)' : 'var(--green)';
+      return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%">
+        <span style="font-size:10px;color:var(--text2);height:13px">${has ? fmt(v) : ''}</span>
+        <div style="width:100%;height:${Math.max(3, (has ? v : 0) / max * H)}px;background:${c};border-radius:5px 5px 2px 2px"></div>
+        <span style="font-size:11px;color:${isToday ? 'var(--orange)' : 'var(--text2)'};margin-top:4px;font-weight:${isToday ? 700 : 400}">${'一二三四五六日'[i]}</span></div>`;
+    }).join('')}
+    <div style="position:absolute;left:0;right:0;bottom:${w.t / max * H + 19}px;border-top:1.5px dashed var(--text3)"></div></div>
+    <div class="stats" style="margin-top:10px">
+      <div class="stat"><span>本週預算</span><b>${fmt(w.t * 7)}</b><small>大卡</small></div>
+      <div class="stat"><span>還剩</span><b>${fmt(w.weekLeft)}</b><small>大卡・${7 - w.dow} 天</small></div>
+    </div><div class="hint">虛線是每日目標。今天多吃的會平均攤到本週剩下的天數，但每天最多只調整 ±10%。沒有記錄的日子以目標值計算。</div>`;
+}
+function adaptiveTdee() {
+  const days = Array.from({ length: 28 }, (_, i) => addDays(todayKey(), -(i + 1)));
+  const eat = days.filter(logged);
+  const ws = days.map((k, i) => ({ x: -i, w: state.body[k] && state.body[k].weight })).filter(p => p.w != null);
+  if (eat.length < 14 || ws.length < 8) return { ready: false, eat: eat.length, ws: ws.length };
+  const mx = ws.reduce((s, p) => s + p.x, 0) / ws.length, my = ws.reduce((s, p) => s + p.w, 0) / ws.length;
+  const slope = ws.reduce((s, p) => s + (p.x - mx) * (p.w - my), 0) / ws.reduce((s, p) => s + (p.x - mx) ** 2, 0);
+  const intake = eat.reduce((s, k) => s + dayTotals(k).kcal, 0) / eat.length;
+  return { ready: true, tdee: Math.round(intake - slope * 7700), intake, slope };
+}
+function renderAdaptive() {
+  const a = adaptiveTdee(), c = calcTargets();
+  if (!a.ready) {
+    $('adaptive').innerHTML = `<div class="hint" style="margin:0">累積近 4 週內至少 14 天的飲食紀錄、8 天的體重，就能用「實際吃的」對照「體重變化」反推你真正的每日消耗，比公式準。<br>目前：飲食 ${a.eat}/14 天、體重 ${a.ws}/8 天。</div>`;
+    return;
+  }
+  const adj = { cut: -0.2, recomp: -0.12, maintain: 0, bulk: 0.08 }[state.profile.goal] || 0;
+  const suggest = Math.round(a.tdee * (1 + adj) / 50) * 50;
+  $('adaptive').innerHTML = `<div class="stats">
+      <div class="stat"><span>推算的實際消耗</span><b>${fmt(a.tdee)}</b><small>大卡/天</small></div>
+      <div class="stat"><span>公式估計</span><b>${fmt(c.tdee)}</b><small>大卡/天</small></div></div>
+    <div class="hint">近 4 週平均吃 ${fmt(a.intake)} 大卡，體重每週 ${a.slope >= 0 ? '+' : ''}${fmt(a.slope * 7, 2)}kg。依你的目標，每日熱量建議 ${fmt(suggest)} 大卡。</div>
+    <button class="btn btn-gray" id="apply-adaptive" style="margin-top:10px">套用 ${fmt(suggest)} 大卡為每日目標</button>`;
+  $('apply-adaptive').onclick = () => { state.targets = Object.assign({}, state.targets || {}, { kcal: suggest }); configChanged(); renderAll(); toast('已套用新的每日熱量目標'); };
+}
+function renderBodyForm() {
+  const k = todayKey(), b = state.body[k] || {};
+  $('body-date').textContent = `${new Date().getMonth() + 1}/${new Date().getDate()}`;
+  [['b-weight', 'weight'], ['b-waist', 'waist'], ['b-fat', 'bodyfat'], ['b-train', 'train']].forEach(([id, f]) => {
+    if (document.activeElement !== $(id)) $(id).value = b[f] != null ? b[f] : '';
+  });
+}
+$('b-save').onclick = () => {
+  const w = num($('b-weight').value);
+  if (w != null && !(w > 30 && w < 300)) { toast('體重數字不太對，請再確認'); return; }
+  setBody(todayKey(), { weight: w, waist: $('b-waist').value, bodyfat: $('b-fat').value, train: $('b-train').value });
+  renderAll();
+  toast('已儲存今天的身體紀錄');
+};
+
+/* ---------- 設定頁 ---------- */
+function setVal(id, v) { const el = $(id); if (document.activeElement !== el) el.value = v; }
+function renderSettings() {
+  const p = state.profile, c = calcTargets(), tg = targets();
+  setVal('p-height', p.height); setVal('p-birth', p.birthYear); setVal('p-sex', p.sex);
+  setVal('p-weight', currentWeight()); setVal('p-act', String(p.activity)); setVal('p-goal', p.goal);
+  $('calc-info').textContent = `${c.age} 歲・基礎代謝約 ${fmt(c.bmr)} 大卡・每日總消耗約 ${fmt(c.tdee)} 大卡・自動目標 ${fmt(c.kcal)} 大卡${state.targets ? '（目前有手動修改）' : ''}`;
+  [['t-kcal', 'kcal'], ['t-protein', 'protein'], ['t-fat', 'fat'], ['t-carbs', 'carbs'], ['t-fiber', 'fiber'], ['t-sugar', 'sugar'], ['t-sodium', 'sodium']].forEach(([id, k]) => setVal(id, tg[k]));
+  setVal('sync-url', state.sync.url);
+  renderSyncStatus();
+}
+$('p-save').onclick = () => {
+  const h = num($('p-height').value), by = num($('p-birth').value), w = num($('p-weight').value);
+  if (!(h > 120 && h < 230) || !(by > 1920 && by < 2015) || !(w > 30 && w < 300)) { toast('請確認身高、出生年、體重'); return; }
+  Object.assign(state.profile, { height: h, birthYear: by, sex: $('p-sex').value, weight: w, activity: Number($('p-act').value), goal: $('p-goal').value });
+  if (latestBody('weight') && Math.abs(latestBody('weight').value - w) > 0.05) setBody(todayKey(), Object.assign({}, state.body[todayKey()] || {}, { weight: w }));
+  configChanged(); renderAll(); toast('已儲存並重新計算目標');
+};
+$('t-save').onclick = () => {
+  const vals = {};
+  for (const [id, k] of [['t-kcal', 'kcal'], ['t-protein', 'protein'], ['t-fat', 'fat'], ['t-carbs', 'carbs'], ['t-fiber', 'fiber'], ['t-sugar', 'sugar'], ['t-sodium', 'sodium']]) {
+    const v = num($(id).value);
+    if (!(v >= 0)) { toast('目標要填數字'); return; }
+    vals[k] = v;
+  }
+  if (vals.kcal < 1000) { toast('每日熱量低於 1000 大卡太低了，請再確認'); return; }
+  state.targets = vals; configChanged(); renderAll(); toast('已儲存目標');
+};
+$('t-auto').onclick = () => { state.targets = null; configChanged(); renderAll(); toast('已改回自動計算'); };
+
+let instrText = '';
+fetch('claude-project-instructions.md', { cache: 'no-cache' }).then(r => (r.ok ? r.text() : '')).then(t => { instrText = t; $('instr').value = t; }).catch(() => {});
+$('copy-instr').onclick = async () => {
+  if (!instrText) { toast('指示還在載入，請稍後再試'); return; }
+  toast((await copyText(instrText)) ? '已複製，貼到 Claude 專案的自訂指示' : '複製失敗，請長按下方文字框全選複製');
+};
+
+/* ---------- 同步 ---------- */
+let syncing = false, syncTimer = null;
+function renderSyncStatus(text) {
+  const s = state.sync;
+  let dot = '', msg;
+  if (text) { dot = 'wait'; msg = text; }
+  else if (!s.url) msg = '尚未設定。設定後，記錄會存進試算表，蛋白質也會出現在蛋白質工具。';
+  else if (s.lastError) { dot = 'bad'; msg = `同步失敗：${s.lastError}（待上傳 ${state.pending.length} 筆，會自動重試）`; }
+  else if (state.pending.length) { dot = 'wait'; msg = `待上傳 ${state.pending.length} 筆`; }
+  else { dot = 'ok'; msg = `已同步${s.lastSync ? '・' + s.lastSync : ''}`; }
+  $('sync-status').innerHTML = `<span class="dot ${dot}"></span>${esc(msg)}`;
+}
+function scheduleSync(delay = 1500) {
+  if (!state.sync.url) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => runSync(false), delay);
+}
+function mergeServer(data) {
+  if (Array.isArray(data.records)) {
+    const recs = {};
+    data.records.forEach(r => { if (r && r.id && r.date) (recs[r.date] = recs[r.date] || []).push(Object.assign({}, r, { id: String(r.id), g: Number(r.g) || 0 })); });
+    state.pending.forEach(op => {
+      if (op.type === 'add') { const l = (recs[op.rec.date] = recs[op.rec.date] || []); if (!l.some(x => x.id === op.rec.id)) l.push(op.rec); }
+      else if (op.type === 'del') for (const k in recs) { recs[k] = recs[k].filter(x => x.id !== op.id); if (!recs[k].length) delete recs[k]; }
+    });
+    state.records = recs;
+  }
+  if (Array.isArray(data.body)) {
+    const body = {};
+    data.body.forEach(b => { if (b && b.date) body[b.date] = b; });
+    state.pending.filter(op => op.type === 'body').forEach(op => { if (op.row.deleted) delete body[op.row.date]; else body[op.row.date] = op.row; });
+    state.body = body;
+  }
+  const c = data.kconfig;
+  if (c && Number(c.updatedAt) > state.kconfigUpdatedAt && !state.pending.some(o => o.type === 'kconfig')) {
+    if (c.profile) state.profile = Object.assign(defaultState().profile, c.profile);
+    state.targets = c.targets || null;
+    state.kconfigUpdatedAt = Number(c.updatedAt);
+  }
+}
+async function runSync(manual) {
+  const s = state.sync;
+  if (!s.url) { if (manual) toast('請先填入同步網址'); return; }
+  if (syncing) return;
+  syncing = true;
+  renderSyncStatus('同步中…');
+  try {
+    const res = await fetch(s.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ops: state.pending.slice() }) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || '伺服器錯誤');
+    if (!('kconfig' in data)) throw new Error('Apps Script 還是舊版，請貼上新版並部署新版本');
+    const applied = new Set(data.applied || []);
+    state.pending = state.pending.filter(op => !applied.has(op.opId));
+    mergeServer(data);
+    s.lastSync = new Date().toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    s.lastError = '';
+    save();
+    if (manual) toast('同步完成');
+  } catch (err) {
+    s.lastError = err && err.message && !/fetch|network|load failed/i.test(err.message) ? err.message : '連不上，請檢查網路或網址';
+    save();
+    if (manual) toast(s.lastError);
+  } finally {
+    syncing = false;
+    renderAll();
+  }
+  if (!s.lastError && state.pending.length) scheduleSync(300);
+}
+$('sync-save').onclick = () => {
+  const url = $('sync-url').value.trim();
+  if (!/^https:\/\/script\.google(usercontent)?\.com\/.+/.test(url)) { $('sync-err').textContent = '網址應以 https://script.google.com/ 開頭'; return; }
+  $('sync-err').textContent = '';
+  const changed = url !== state.sync.url;
+  state.sync.url = url; state.sync.lastError = '';
+  if (changed) {
+    const queued = new Set(state.pending.filter(o => o.type === 'add').map(o => o.rec.id));
+    for (const k in state.records) for (const r of state.records[k]) if (!queued.has(r.id)) state.pending.push({ opId: uid(), type: 'add', rec: r });
+    for (const k in state.body) state.pending.push({ opId: uid(), type: 'body', row: state.body[k] });
+    if (state.kconfigUpdatedAt) { state.pending = state.pending.filter(o => o.type !== 'kconfig'); state.pending.push({ opId: uid(), type: 'kconfig', config: { profile: state.profile, targets: state.targets, updatedAt: state.kconfigUpdatedAt } }); }
+  }
+  save();
+  runSync(true);
+};
+$('sync-now').onclick = () => runSync(true);
+$('sync-url').addEventListener('input', () => { $('sync-err').textContent = ''; });
+window.addEventListener('online', () => scheduleSync(0));
+
+$('bk-export').onclick = () => {
+  const data = { ...state, sync: { ...state.sync, url: '' }, pending: [] };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  a.download = `kcal-backup-${todayKey()}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+/* ---------- 導覽與啟動 ---------- */
+document.querySelector('.tabbar').addEventListener('click', e => {
+  const t = e.target.closest('.tab');
+  if (!t) return;
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t));
+  document.querySelectorAll('.page').forEach(p => p.classList.toggle('active', p.id === t.dataset.page));
+  window.scrollTo(0, 0);
+  renderAll();
+});
+function renderAll() {
+  renderSummary(); renderDraft(); renderMeals(); renderRepeat(); renderFoodResults();
+  renderToday(); renderBodyForm(); renderChart(); renderRisk(); renderWeek(); renderAdaptive(); renderSettings();
+}
+let lastDay = todayKey();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (todayKey() !== lastDay) { lastDay = todayKey(); renderAll(); }
+  scheduleSync(0);
+});
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+renderAll();
+scheduleSync(0);
+</script>
+</body>
+</html>
