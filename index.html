@@ -216,17 +216,35 @@
   .frow-g small { display: block; color: var(--text3); font-size: 11px; font-weight: 500; }
   .mini { padding: 7px 9px; border-radius: 8px; background: var(--card2); font-size: 13px; font-weight: 600; color: var(--blue); white-space: nowrap; }
   .mini:disabled { color: var(--text3); }
+  .datebar { display: flex; align-items: center; gap: 4px; background: var(--card); border-radius: 12px; padding: 4px; margin-bottom: 8px; border: 2px solid transparent; }
+  .datebar.other { border-color: var(--orange); }
+  .db-arrow { width: 44px; height: 36px; border-radius: 9px; font-size: 24px; color: var(--blue); flex-shrink: 0; }
+  .db-mid { flex: 1; position: relative; text-align: center; font-size: 15px; font-weight: 700; padding: 7px 0; }
+  .db-mid small { font-weight: 500; color: var(--text2); margin-left: 4px; }
+  .datebar.other .db-mid small { color: var(--orange); font-weight: 700; }
+  .db-mid input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; }
+  .db-today { padding: 7px 10px; border-radius: 9px; background: var(--orange); color: #fff; font-size: 13px; font-weight: 700; flex-shrink: 0; }
 </style>
 </head>
 <body>
 
 <section class="page active" id="page-input">
   <div class="sticky">
+    <div class="datebar" id="datebar">
+      <button class="db-arrow" id="db-prev" aria-label="前一天">‹</button>
+      <div class="db-mid"><span id="db-label"></span><input type="date" id="db-input" aria-label="選擇日期"></div>
+      <button class="db-today" id="db-today" hidden>回今天</button>
+      <button class="db-arrow" id="db-next" aria-label="後一天">›</button>
+    </div>
     <div class="summary" id="summary"></div>
     <div class="slots" id="slots"></div>
   </div>
   <div class="label"><span>右邊 +1 份・左邊 −1 份</span><span id="order-hint"></span></div>
   <div class="foods" id="foods"></div>
+  <div id="work-log-wrap" hidden>
+    <div class="label"><span id="work-log-title"></span></div>
+    <div class="card" id="work-log"></div>
+  </div>
 
   <div class="label"><span>新增自訂食物（會變成常用按鈕）</span></div>
   <div class="card">
@@ -453,6 +471,31 @@ const tierColor = t => ['var(--blue)', 'var(--orange)', 'var(--green)', 'var(--g
 function autoSlot() { const h = new Date().getHours(); return h < 11 ? '早上' : h < 14 ? '中午' : h < 18 ? '下午' : '晚上'; }
 let currentSlot = autoSlot();
 
+/* ---------- 記錄日期（可切到過去補記或預填未來） ---------- */
+let workDay = todayKey();
+const isWorkToday = () => workDay === todayKey();
+const SLOT_TIME = { 早上: '08:00', 中午: '12:30', 下午: '15:30', 晚上: '19:00' };
+const shiftDay = (key, n) => { const d = new Date(key + 'T12:00:00'); d.setDate(d.getDate() + n); return dayKey(d); };
+function relDay(key) {
+  const diff = Math.round((new Date(key + 'T12:00:00') - new Date(todayKey() + 'T12:00:00')) / 864e5);
+  return { 0: '今天', '-1': '昨天', '-2': '前天', 1: '明天', 2: '後天' }[diff] || (diff < 0 ? `${-diff} 天前` : `${diff} 天後`);
+}
+function dayLabel(key) {
+  const [, m, d] = key.split('-').map(Number);
+  return `${m}/${d}（${WEEKDAYS[new Date(key + 'T12:00:00').getDay()]}）`;
+}
+function setWorkDay(key) { workDay = key; renderAll(); }
+function renderDateBar() {
+  $('datebar').classList.toggle('other', !isWorkToday());
+  $('db-label').innerHTML = `${dayLabel(workDay)}<small>${relDay(workDay)}</small>`;
+  $('db-today').hidden = isWorkToday();
+  if (document.activeElement !== $('db-input')) $('db-input').value = workDay;
+}
+$('db-prev').onclick = () => setWorkDay(shiftDay(workDay, -1));
+$('db-next').onclick = () => setWorkDay(shiftDay(workDay, 1));
+$('db-today').onclick = () => { currentSlot = autoSlot(); computeOrder(); setWorkDay(todayKey()); };
+$('db-input').addEventListener('change', e => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) setWorkDay(e.target.value); });
+
 /* ---------- 資料操作（每個變更都排入同步佇列） ---------- */
 function queue(op) {
   op.opId = uid();
@@ -468,7 +511,7 @@ function configChanged() {
   state.configUpdatedAt = Date.now();
   queue({ type: 'config', config: configOf() });
 }
-function addRecord(food, key = todayKey(), slot = currentSlot, time = nowHM()) {
+function addRecord(food, key = workDay, slot = currentSlot, time = key === todayKey() ? nowHM() : SLOT_TIME[slot] || '補記') {
   const rec = { id: uid(), date: key, time, slot, foodId: food.id, name: food.name, unit: food.unit, g: food.g };
   (state.records[key] = state.records[key] || []).push(rec);
   queue({ type: 'add', rec });
@@ -487,15 +530,16 @@ function removeRecord(key, id) {
   queue({ type: 'del', id });
   return rec;
 }
-function removeLastOf(foodId, key = todayKey()) {
+function removeLastOf(foodId, key = workDay) {
   const list = dayRecords(key);
   for (let i = list.length - 1; i >= 0; i--) if (list[i].foodId === foodId) return removeRecord(key, list[i].id);
   return null;
 }
 function statusText() {
-  const total = dayTotal(todayKey());
+  const total = dayTotal(workDay);
   const i = state.targets.findIndex(t => total < t);
-  return i < 0 ? `今日 ${fmtG(total)}g，三個目標全部達成` : `今日 ${fmtG(total)}g，距${TARGET_NAMES[i]} ${state.targets[i]}g 還差 ${fmtG(state.targets[i] - total)}g`;
+  const who = isWorkToday() ? '今日' : `${dayLabel(workDay)}`;
+  return i < 0 ? `${who} ${fmtG(total)}g，三個目標全部達成` : `${who} ${fmtG(total)}g，距${TARGET_NAMES[i]} ${state.targets[i]}g 還差 ${fmtG(state.targets[i] - total)}g`;
 }
 
 /* ---------- 提示 ---------- */
@@ -535,14 +579,14 @@ function orderedFoods() {
 }
 
 function renderSummary() {
-  const total = dayTotal(todayKey());
+  const total = dayTotal(workDay);
   const max = state.targets[2] * 1.1;
   const i = state.targets.findIndex(t => total < t);
   const left = i < 0 ? '<b style="color:var(--green)">全部達標</b>' : `距${TARGET_NAMES[i]} ${state.targets[i]}g<br><b>還差 ${fmtG(state.targets[i] - total)}g</b>`;
-  const n = dayRecords(todayKey()).length;
+  const n = dayRecords(workDay).length;
   $('summary').innerHTML = `
     <div class="summary-top">
-      <div><div class="summary-big">${fmtG(total)}<small> g</small></div><div class="summary-sub">今天 ${n} 筆・${TIER_NAMES[tierOf(total)]}${tierOf(total) ? '達標' : ''}</div></div>
+      <div><div class="summary-big">${fmtG(total)}<small> g</small></div><div class="summary-sub">${relDay(workDay)} ${n} 筆・${TIER_NAMES[tierOf(total)]}${tierOf(total) ? '達標' : ''}</div></div>
       <div class="summary-left">${left}</div>
     </div>
     <div class="bar">
@@ -565,7 +609,12 @@ $('slots').addEventListener('click', e => {
 });
 
 function renderFoods() {
-  const list = dayRecords(todayKey());
+  const list = dayRecords(workDay);
+  $('work-log-wrap').hidden = isWorkToday();
+  if (!isWorkToday()) {
+    $('work-log-title').textContent = `${dayLabel(workDay)}${relDay(workDay)}的紀錄・共 ${fmtG(dayTotal(workDay))}g（按 × 刪除）`;
+    $('work-log').innerHTML = logHtml(workDay);
+  }
   const foods = orderedFoods();
   $('foods').innerHTML = foods.length ? foods.map(f => {
     const n = list.filter(r => r.foodId === f.id).length;
@@ -1498,13 +1547,13 @@ $('page-ai').addEventListener('click', e => {
 $('ai-food-q').addEventListener('input', renderFoodSearch);
 
 function renderAll() {
-  renderSummary(); renderFoods(); renderToday(); renderWeek(); renderCalendar(); renderSettings(); renderAI();
+  renderDateBar(); renderSummary(); renderFoods(); renderToday(); renderWeek(); renderCalendar(); renderSettings(); renderAI();
 }
 
 let lastDay = todayKey();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  if (todayKey() !== lastDay) { lastDay = todayKey(); currentSlot = autoSlot(); computeOrder(); renderAll(); }
+  if (todayKey() !== lastDay) { if (workDay === lastDay) workDay = todayKey(); lastDay = todayKey(); currentSlot = autoSlot(); computeOrder(); renderAll(); }
   scheduleSync(0);
   maybeRefreshKb();
 });

@@ -36,6 +36,20 @@
   body.typing .sticky { position: static; }
 
   .card { background: var(--card); border-radius: 16px; padding: 14px; }
+  .datebar { background: var(--card); border-radius: 12px; padding: 4px; margin-bottom: 8px; border: 2px solid transparent; }
+  .datebar.other { border-color: var(--orange); }
+  .db-row { display: flex; align-items: center; gap: 4px; }
+  .db-arrow { width: 44px; height: 36px; border-radius: 9px; font-size: 24px; color: var(--orange); flex-shrink: 0; }
+  .db-mid { flex: 1; position: relative; text-align: center; font-size: 15px; font-weight: 700; padding: 7px 0; }
+  .db-mid small { font-weight: 500; color: var(--text2); margin-left: 4px; }
+  .datebar.other .db-mid small { color: var(--orange); font-weight: 700; }
+  .db-mid input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; }
+  .db-today { padding: 7px 10px; border-radius: 9px; background: var(--orange); color: #fff; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+  .db-slots { display: grid; grid-template-columns: auto repeat(4, 1fr); gap: 4px; align-items: center; padding: 4px 4px 2px; font-size: 12px; color: var(--text2); }
+  .db-slots[hidden] { display: none; }
+  .db-slots button { padding: 6px 0; border-radius: 8px; font-size: 13px; font-weight: 600; background: var(--card2); }
+  .db-slots button.active { background: var(--orange); color: #fff; }
+  .ix { color: var(--text3); font-size: 15px; padding: 0 4px 0 2px; }
   .pq > summary { list-style: none; cursor: pointer; -webkit-user-select: none; user-select: none; }
   .pq > summary::-webkit-details-marker { display: none; }
   .pq-tog { color: var(--orange); }
@@ -155,7 +169,18 @@
 
 <!-- 記錄 -->
 <section class="page active" id="page-log">
-  <div class="sticky"><div class="card" id="summary"></div></div>
+  <div class="sticky">
+    <div class="datebar" id="datebar">
+      <div class="db-row">
+        <button class="db-arrow" id="db-prev" aria-label="前一天">‹</button>
+        <div class="db-mid"><span id="db-label"></span><input type="date" id="db-input" aria-label="選擇日期"></div>
+        <button class="db-today" id="db-today" hidden>回今天</button>
+        <button class="db-arrow" id="db-next" aria-label="後一天">›</button>
+      </div>
+      <div class="db-slots" id="db-slots" hidden></div>
+    </div>
+    <div class="card" id="summary"></div>
+  </div>
 
   <div class="label"><span>拍照記錄一餐</span></div>
   <div class="card stack">
@@ -185,7 +210,7 @@
     </div>
   </div>
 
-  <div class="label"><span>今天的餐</span><span id="meal-count"></span></div>
+  <div class="label"><span id="meal-title">今天的餐</span><span id="meal-count"></span></div>
   <div class="card" id="today-meals"></div>
 
   <div class="label"><span>再吃一次</span><span>近 30 天</span></div>
@@ -381,6 +406,36 @@ const num = v => (v === '' || v == null || !isFinite(Number(v)) ? null : Number(
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const autoSlot = () => { const h = new Date().getHours(); return h < 11 ? '早上' : h < 14 ? '中午' : h < 18 ? '下午' : '晚上'; };
 
+/* ---------- 記錄日期（可切到過去補記或預填未來） ---------- */
+let workDay = todayKey(), workSlot = autoSlot();
+const isWorkToday = () => workDay === todayKey();
+const SLOT_TIME = { 早上: '08:00', 中午: '12:30', 下午: '15:30', 晚上: '19:00' };
+const curSlot = () => (isWorkToday() ? autoSlot() : workSlot);
+const recTime = (slot, key = workDay) => (key === todayKey() ? nowHM() : SLOT_TIME[slot] || '12:00');
+function relDay(key) {
+  const diff = Math.round((new Date(key + 'T12:00:00') - new Date(todayKey() + 'T12:00:00')) / 864e5);
+  return { 0: '今天', '-1': '昨天', '-2': '前天', 1: '明天', 2: '後天' }[diff] || (diff < 0 ? `${-diff} 天前` : `${diff} 天後`);
+}
+function dayLabel(key) {
+  const [, m, d] = key.split('-').map(Number);
+  return `${m}/${d}（${'日一二三四五六'[new Date(key + 'T12:00:00').getDay()]}）`;
+}
+function setWorkDay(key) { workDay = key; renderAll(); }
+function renderDateBar() {
+  const other = !isWorkToday();
+  $('datebar').classList.toggle('other', other);
+  $('db-label').innerHTML = `${dayLabel(workDay)}<small>${relDay(workDay)}</small>`;
+  $('db-today').hidden = !other;
+  $('db-slots').hidden = !other;
+  if (other) $('db-slots').innerHTML = '<span>記到</span>' + ['早上', '中午', '下午', '晚上'].map(s => `<button class="${s === workSlot ? 'active' : ''}" data-wslot="${s}">${s}</button>`).join('');
+  if (document.activeElement !== $('db-input')) $('db-input').value = workDay;
+}
+$('db-prev').onclick = () => setWorkDay(addDays(workDay, -1));
+$('db-next').onclick = () => setWorkDay(addDays(workDay, 1));
+$('db-today').onclick = () => setWorkDay(todayKey());
+$('db-input').addEventListener('change', e => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) setWorkDay(e.target.value); });
+$('db-slots').addEventListener('click', e => { const b = e.target.closest('[data-wslot]'); if (b) { workSlot = b.dataset.wslot; renderDateBar(); } });
+
 function defaultState() {
   return {
     profile: { height: 176, birthYear: 1982, sex: 'M', weight: 99, activity: 1.25, goal: 'recomp' },
@@ -481,7 +536,7 @@ function learnRows(rows) {
   return added;
 }
 const foodRec = (f, mult = 1, extra = {}) => Object.assign({
-  id: uid(), date: todayKey(), time: nowHM(), slot: autoSlot(), foodId: 'kb' + f.id, name: f['名稱'],
+  id: uid(), date: workDay, time: recTime(curSlot()), slot: curSlot(), foodId: 'kb' + f.id, name: f['名稱'],
   unit: f['份量'] + (mult !== 1 ? ` ×${mult}` : ''), g: round1((Number(f['蛋白質g']) || 0) * mult),
   kcal: round1((num(f['熱量kcal']) || 0) * mult), carbs: num(f['碳水g']) == null ? null : round1(num(f['碳水g']) * mult),
   fat: num(f['脂肪g']) == null ? null : round1(num(f['脂肪g']) * mult), source: 'manual', mealId: 'm' + uid(),
@@ -596,14 +651,15 @@ function setBody(key, row) {
 
 /* ---------- 摘要 ---------- */
 function renderSummary() {
-  const tg = targets(), w = weekInfo(), t = dayTotals(todayKey());
-  const left = w.todayLeft;
+  const tg = targets(), w = weekInfo(), t = dayTotals(workDay);
+  const today = isWorkToday(), rel = relDay(workDay);
+  const left = today ? w.todayLeft : tg.kcal - t.kcal;
   const pct = (v, max) => Math.max(0, Math.min(100, (v / max) * 100));
   $('summary').innerHTML = `
     <div class="sum-top">
-      <div><div class="sum-sub" style="margin:0 0 4px">${left >= 0 ? '今天還可以吃' : '今天已超過'}</div>
+      <div><div class="sum-sub" style="margin:0 0 4px">${workDay < todayKey() ? (left >= 0 ? `${rel}比目標少` : `${rel}超過目標`) : left >= 0 ? `${rel}還可以吃` : `${rel}已超過`}</div>
         <div class="sum-big" style="color:${left >= 0 ? 'var(--text)' : 'var(--red)'}">${fmt(Math.abs(left))}<small> 大卡</small></div></div>
-      <div class="sum-right">已吃 ${fmt(t.kcal)}${t.est ? '*' : ''}／今日額度 ${fmt(w.allowance)}<br>本週預算剩 ${fmt(w.weekLeft)}</div>
+      <div class="sum-right">${today ? `已吃 ${fmt(t.kcal)}${t.est ? '*' : ''}／今日額度 ${fmt(w.allowance)}<br>本週預算剩 ${fmt(w.weekLeft)}` : `${rel}已記 ${fmt(t.kcal)}${t.est ? '*' : ''}<br>每日目標 ${fmt(tg.kcal)}`}</div>
     </div>
     <div class="macros">
       ${[['蛋白質', t.protein, tg.protein, 'var(--green)'], ['碳水', t.carbs, tg.carbs, 'var(--blue)'], ['脂肪', t.fat, tg.fat, 'var(--purple)'], ['纖維', t.fiber, tg.fiber, '#2bb5a0']]
@@ -659,8 +715,8 @@ const MEAL_SLOT = { 早餐: '早上', 早午餐: '中午', 午餐: '中午', 下
 let draft = null;
 function showDraft(d) {
   draft = d;
-  draft.slot = MEAL_SLOT[d.meal] || autoSlot();
-  draft.date = todayKey();
+  draft.slot = MEAL_SLOT[d.meal] || curSlot();
+  draft.date = workDay;
   $('preview-wrap').hidden = false;
   renderDraft();
   $('preview-wrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -668,7 +724,7 @@ function showDraft(d) {
 function scaled(i, k) { return i[k] == null ? null : i[k] * i.mult; }
 function renderDraft() {
   if (!draft) { $('preview-wrap').hidden = true; return; }
-  $('prev-meal').textContent = draft.meal || '';
+  $('prev-meal').textContent = (draft.date !== todayKey() ? `記到 ${dayLabel(draft.date)} ` : '') + (draft.meal || '');
   $('prev-slots').innerHTML = SLOTS.map(s => `<button class="chip ${s === draft.slot ? 'active' : ''}" data-dslot="${s}">${s}</button>`).join('');
   const mults = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
   $('prev-items').innerHTML = draft.items.map((i, idx) => `
@@ -701,7 +757,7 @@ $('prev-ok').onclick = () => {
   if (!draft || !draft.items.length) { toast('沒有可以記錄的食物'); return; }
   const mealId = 'm' + uid();
   const note = [draft.vegetables ? '蔬菜' + draft.vegetables : '', ...draft.notes].filter(Boolean).join('、') + (draft.advice ? `｜${draft.advice}` : '');
-  const time = nowHM();
+  const time = recTime(draft.slot, draft.date), dDate = draft.date;
   const recs = draft.items.map(i => addRec({
     id: uid(), date: draft.date, time, slot: draft.slot, foodId: 'kc-' + i.name,
     name: i.name, unit: i.portion + (i.mult !== 1 ? ` ×${i.mult}` : ''),
@@ -717,7 +773,7 @@ $('prev-ok').onclick = () => {
   $('json-in').value = '';
   renderAll();
   const w = weekInfo();
-  toast(`已記錄 ${recs.length} 樣，${fmt(kcal)} 大卡、蛋白質 ${fmt(p)}g\n今天${w.todayLeft >= 0 ? '還可以吃 ' + fmt(w.todayLeft) : '已超過 ' + fmt(-w.todayLeft)} 大卡`, () => recs.forEach(r => removeRec(r.date, r.id)));
+  toast(`已記錄 ${recs.length} 樣，${fmt(kcal)} 大卡、蛋白質 ${fmt(p)}g\n` + (dDate === todayKey() ? `今天${w.todayLeft >= 0 ? '還可以吃 ' + fmt(w.todayLeft) : '已超過 ' + fmt(-w.todayLeft)} 大卡` : `記在 ${dayLabel(dDate)}`), () => recs.forEach(r => removeRec(r.date, r.id)));
   window.scrollTo({ top: 0, behavior: 'smooth' });
 };
 const round1 = v => (v == null ? null : Math.round(v * 10) / 10);
@@ -770,8 +826,9 @@ function mealsOf(key) {
   return [...groups.values()].sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot) || String(a.time).localeCompare(String(b.time)));
 }
 function renderMeals() {
-  const meals = mealsOf(todayKey());
-  $('meal-count').textContent = meals.length ? `${meals.length} 餐` : '';
+  const meals = mealsOf(workDay);
+  $('meal-title').textContent = isWorkToday() ? '今天的餐' : `${dayLabel(workDay)}${relDay(workDay)}的餐`;
+  $('meal-count').textContent = meals.length ? `${meals.length} 餐・單樣可按 × 刪除` : '';
   $('today-meals').innerHTML = meals.length ? meals.map(m => {
     const kcal = m.items.reduce((s, r) => s + recKcal(r).v, 0);
     const p = m.items.reduce((s, r) => s + (Number(r.g) || 0), 0);
@@ -783,15 +840,23 @@ function renderMeals() {
         <div class="meal-kcal">${fmt(kcal)}${est ? '*' : ''} 大卡</div>
         <button class="x" data-delmeal="${esc(m.id)}" aria-label="刪除這一餐">×</button>
       </div>
-      <div class="meal-items">${m.items.map(r => `${esc(r.name)} ${esc(r.unit)}`).join('、')}・蛋白質 ${fmt(p)}g</div>
+      <div class="meal-items">${m.items.map(r => `${esc(r.name)} ${esc(r.unit)}${m.items.length > 1 ? `<button class="ix" data-delitem="${esc(r.id)}" aria-label="刪除 ${esc(r.name)}">×</button>` : ''}`).join('、')}・蛋白質 ${fmt(p)}g</div>
       ${m.note ? `<div class="meal-note">${esc(m.note)}</div>` : ''}
     </div>`;
-  }).join('') : '<div class="empty">今天還沒有記錄</div>';
+  }).join('') : `<div class="empty">${isWorkToday() ? '今天' : '這天'}還沒有記錄</div>`;
 }
 $('today-meals').addEventListener('click', e => {
+  const it = e.target.closest('[data-delitem]');
+  if (it) {
+    const rec = removeRec(workDay, it.dataset.delitem);
+    if (!rec) return;
+    renderAll();
+    toast(`已刪除 ${rec.name}（${fmt(recKcal(rec).v)} 大卡）`, () => addRec(rec));
+    return;
+  }
   const b = e.target.closest('[data-delmeal]');
   if (!b) return;
-  const m = mealsOf(todayKey()).find(x => x.id === b.dataset.delmeal);
+  const m = mealsOf(workDay).find(x => x.id === b.dataset.delmeal);
   if (!m || !confirm(`刪除這一餐（${m.items.length} 樣）？${m.fromProtein ? '\n這些是蛋白質工具的紀錄，蛋白質工具裡也會一起刪除。' : ''}`)) return;
   const removed = m.items.map(r => removeRec(r.date, r.id)).filter(Boolean);
   renderAll();
@@ -826,10 +891,10 @@ $('repeat-list').addEventListener('click', e => {
   if (!b) return;
   const c = lastRepeat[Number(b.dataset.repeat)];
   if (!c) return;
-  const mealId = 'm' + uid(), time = nowHM(), slot = autoSlot();
-  const recs = c.items.map(r => addRec(Object.assign({}, r, { id: uid(), date: todayKey(), time, slot, mealId, source: 'repeat' })));
+  const slot = curSlot(), mealId = 'm' + uid(), time = recTime(slot);
+  const recs = c.items.map(r => addRec(Object.assign({}, r, { id: uid(), date: workDay, time, slot, mealId, source: 'repeat' })));
   renderAll();
-  toast(`已記錄「${c.items.map(r => r.name).join('、')}」（${slot}）`, () => recs.forEach(r => removeRec(r.date, r.id)));
+  toast(`已記錄「${c.items.map(r => r.name).join('、')}」（${isWorkToday() ? '' : dayLabel(workDay) + ' '}${slot}）`, () => recs.forEach(r => removeRec(r.date, r.id)));
 });
 
 /* ---------- 搜尋食物：① 名稱（含同義字）② 拆解組合 ③ Claude 估算或手動輸入 ---------- */
@@ -1379,10 +1444,10 @@ function proteinFoods() {
   return l.filter(f => f && f.id && f.name && Number(f.g) > 0);
 }
 function renderPFoods() {
-  const list = dayRecs(todayKey());
+  const list = dayRecs(workDay);
   const ids = new Set(proteinFoods().map(f => f.id));
   const quick = list.filter(r => ids.has(r.foodId));
-  $('pq-today').textContent = quick.length ? `・今天 ${quick.length} 份 ${fmt(quick.reduce((s, r) => s + (Number(r.g) || 0), 0), 1)}g` : '';
+  $('pq-today').textContent = quick.length ? `・${relDay(workDay)} ${quick.length} 份 ${fmt(quick.reduce((s, r) => s + (Number(r.g) || 0), 0), 1)}g` : '';
   $('pfoods').innerHTML = proteinFoods().map(f => {
     const n = list.filter(r => r.foodId === f.id).length;
     const k = recKcal({ foodId: f.id, name: f.name });
@@ -1403,27 +1468,28 @@ $('pfoods').addEventListener('click', e => {
   const f = proteinFoods().find(x => x.id === btn.closest('.pfood').dataset.pid);
   if (!f) return;
   if (btn.dataset.pact === 'plus') {
-    const rec = addRec({ id: uid(), date: todayKey(), time: nowHM(), slot: autoSlot(), foodId: f.id, name: f.name, unit: f.unit, g: Number(f.g) });
+    const slot = curSlot();
+    const rec = addRec({ id: uid(), date: workDay, time: recTime(slot), slot, foodId: f.id, name: f.name, unit: f.unit, g: Number(f.g) });
     const k = recKcal(rec);
     renderAll();
     toast(`${f.name} +${fmt(Number(f.g), 1)}g${k.unknown ? '' : `（約 ${fmt(k.v)} 大卡）`}`, () => removeRec(rec.date, rec.id));
   } else {
-    const list = dayRecs(todayKey());
+    const list = dayRecs(workDay);
     let rec = null;
-    for (let i = list.length - 1; i >= 0; i--) if (list[i].foodId === f.id) { rec = removeRec(todayKey(), list[i].id); break; }
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].foodId === f.id) { rec = removeRec(workDay, list[i].id); break; }
     renderAll();
-    toast(rec ? `${f.name} −1 份（−${fmt(Number(rec.g), 1)}g）` : `今天還沒有記錄${f.name}`, rec ? () => addRec(rec) : null);
+    toast(rec ? `${f.name} −1 份（−${fmt(Number(rec.g), 1)}g）` : `${relDay(workDay)}還沒有記錄${f.name}`, rec ? () => addRec(rec) : null);
   }
 });
 
 function renderAll() {
-  renderSummary(); renderDraft(); renderMeals(); renderRepeat(); renderFoodResults(); renderPFoods();
+  renderDateBar(); renderSummary(); renderDraft(); renderMeals(); renderRepeat(); renderFoodResults(); renderPFoods();
   renderToday(); renderBodyForm(); renderChart(); renderRisk(); renderWeek(); renderAdaptive(); renderSettings();
 }
 let lastDay = todayKey();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  if (todayKey() !== lastDay) { lastDay = todayKey(); renderAll(); }
+  if (todayKey() !== lastDay) { if (workDay === lastDay) workDay = todayKey(); lastDay = todayKey(); renderAll(); }
   scheduleSync(0);
   refreshKbFromSheet(false);
 });
