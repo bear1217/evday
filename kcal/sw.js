@@ -1,4 +1,4 @@
-const CACHE = 'kcal-v5';
+const CACHE = 'kcal-v6';
 const SHELL = ['./', './index.html', './claude-project-instructions.md', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', '../kb-seed.json'];
 
 self.addEventListener('install', e => {

@@ -224,6 +224,11 @@
   .datebar.other .db-mid small { color: var(--orange); font-weight: 700; }
   .db-mid input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; }
   .db-today { padding: 7px 10px; border-radius: 9px; background: var(--orange); color: #fff; font-size: 13px; font-weight: 700; flex-shrink: 0; }
+  .ptr { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translate(-50%, -60px); opacity: 0; z-index: 60; background: var(--card); color: var(--text); padding: 8px 14px; border-radius: 18px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 12px rgba(0,0,0,.18); pointer-events: none; display: flex; align-items: center; gap: 6px; }
+  .ptr-ico { display: inline-block; transition: transform .2s; color: var(--blue); font-size: 15px; }
+  .ptr.ready .ptr-ico { transform: rotate(180deg); }
+  .ptr.busy .ptr-ico { animation: ptrspin .8s linear infinite; }
+  @keyframes ptrspin { to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -380,6 +385,7 @@
     <button class="btn btn-blue" id="sync-save">儲存並同步</button>
     <button class="btn btn-gray" id="sync-now">立即同步</button>
     <div class="hint" id="sync-status"></div>
+    <div class="hint">在任何一頁的最上方往下拉、放開，也會立即同步。</div>
     <button class="btn btn-red" id="sync-off">停用同步</button>
   </div>
 
@@ -402,6 +408,7 @@
   <button class="tab" data-page="page-set"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>設定</button>
 </nav>
 
+<div class="ptr" id="ptr" aria-hidden="true"><span class="ptr-ico" id="ptr-ico">↓</span><span id="ptr-text">下拉同步</span></div>
 <div class="toast" id="toast" role="status" aria-live="polite"><div class="toast-msg" id="toast-msg"></div><button class="toast-undo" id="toast-undo" hidden>復原</button></div>
 
 <script>
@@ -1545,6 +1552,40 @@ $('page-ai').addEventListener('click', e => {
   }
 });
 $('ai-food-q').addEventListener('input', renderFoodSearch);
+
+/* ---------- 下拉同步：在頁面最上方往下拉、放開，就同步並更新資料庫 ---------- */
+(() => {
+  const el = $('ptr'), TH = 64;
+  let y0 = null, dy = 0, busy = false;
+  const show = (d, text, cls) => {
+    el.style.transform = `translate(-50%, ${Math.min(d, 80) - 60}px)`;
+    el.style.opacity = Math.min(1, d / TH);
+    el.className = 'ptr ' + (cls || '');
+    $('ptr-ico').textContent = cls === 'busy' ? '↻' : '↓';
+    $('ptr-text').textContent = text;
+  };
+  const hide = () => { el.style.transition = 'transform .25s, opacity .25s'; el.style.transform = 'translate(-50%, -60px)'; el.style.opacity = 0; };
+  document.addEventListener('touchstart', e => {
+    y0 = null;
+    if (busy || window.scrollY > 0 || e.touches.length !== 1 || e.target.closest('input, textarea, select')) return;
+    y0 = e.touches[0].clientY; dy = 0; el.style.transition = 'none';
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    dy = (e.touches[0].clientY - y0) * 0.5;
+    if (dy <= 4 || window.scrollY > 0) { dy = 0; el.style.opacity = 0; return; }
+    show(dy, dy >= TH ? '放開即同步' : '下拉同步', dy >= TH ? 'ready' : '');
+  }, { passive: true });
+  const end = async () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (dy < TH) { hide(); return; }
+    busy = true; el.style.transition = 'transform .2s'; show(TH, '同步中…', 'busy');
+    try { await Promise.all([runSync(true), refreshKb(false)]); } catch (e) {} finally { busy = false; dy = 0; hide(); }
+  };
+  document.addEventListener('touchend', end);
+  document.addEventListener('touchcancel', () => { y0 = null; dy = 0; hide(); });
+})();
 
 function renderAll() {
   renderDateBar(); renderSummary(); renderFoods(); renderToday(); renderWeek(); renderCalendar(); renderSettings(); renderAI();
